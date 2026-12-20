@@ -1,26 +1,67 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CalendarDays, Clock3, Globe2, Bell, Settings2, Plus, ArrowUpRight, Command } from "lucide-react";
+import {
+  CalendarDays, Clock3, Globe2, Bell, Settings2, Plus, ArrowUpRight,
+  Command, Search, X, MapPin,
+} from "lucide-react";
 
 type AppInfo = { name: string; version: string; platform: string };
-type ClockEntry = { city: string; zone: string; label: string };
+type WorldClock = {
+  id: number;
+  timezoneId: string;
+  cityLabel: string;
+  customLabel: string | null;
+  sortOrder: number;
+};
+type CityOption = { city: string; timezone: string; region: string };
 
-const initialClocks: ClockEntry[] = [
-  { city: "Bengaluru", zone: "Asia/Kolkata", label: "You" },
-  { city: "London", zone: "Europe/London", label: "Team" },
-  { city: "New York", zone: "America/New_York", label: "Clients" },
+const cityOptions: CityOption[] = [
+  { city: "Bengaluru", timezone: "Asia/Kolkata", region: "India" },
+  { city: "Mumbai", timezone: "Asia/Kolkata", region: "India" },
+  { city: "Singapore", timezone: "Asia/Singapore", region: "Asia" },
+  { city: "Tokyo", timezone: "Asia/Tokyo", region: "Asia" },
+  { city: "Dubai", timezone: "Asia/Dubai", region: "Middle East" },
+  { city: "London", timezone: "Europe/London", region: "Europe" },
+  { city: "Berlin", timezone: "Europe/Berlin", region: "Europe" },
+  { city: "Paris", timezone: "Europe/Paris", region: "Europe" },
+  { city: "New York", timezone: "America/New_York", region: "North America" },
+  { city: "Toronto", timezone: "America/Toronto", region: "North America" },
+  { city: "San Francisco", timezone: "America/Los_Angeles", region: "North America" },
+  { city: "Chicago", timezone: "America/Chicago", region: "North America" },
+  { city: "Sydney", timezone: "Australia/Sydney", region: "Oceania" },
+  { city: "Auckland", timezone: "Pacific/Auckland", region: "Oceania" },
 ];
 
-function formatTime(zone: string) {
-  return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zone }).format(new Date());
+function formatTime(zone: string, now: Date) {
+  return new Intl.DateTimeFormat(undefined, {
+    hour: "2-digit", minute: "2-digit", hour12: false, timeZone: zone,
+  }).format(now);
 }
-function formatDate(zone: string) {
-  return new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", timeZone: zone }).format(new Date());
+
+function formatDate(zone: string, now: Date) {
+  return new Intl.DateTimeFormat(undefined, {
+    weekday: "short", day: "numeric", month: "short", timeZone: zone,
+  }).format(now);
+}
+
+function formatOffset(zone: string, now: Date) {
+  return new Intl.DateTimeFormat("en", {
+    timeZone: zone, timeZoneName: "shortOffset",
+  }).formatToParts(now).find((part) => part.type === "timeZoneName")?.value.replace("GMT", "UTC") ?? "";
 }
 
 export default function App() {
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
+  const [worldClocks, setWorldClocks] = useState<WorldClock[]>([]);
   const [now, setNow] = useState(() => new Date());
+  const [isAdding, setIsAdding] = useState(false);
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState("");
+
+  async function loadClocks() {
+    const clocks = await invoke<WorldClock[]>("list_world_clocks");
+    setWorldClocks(clocks);
+  }
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 15_000);
@@ -28,18 +69,55 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    invoke<AppInfo>("app_info")
-      .then(setAppInfo)
-      .catch(() => setAppInfo({ name: "Chronos", version: "dev", platform: "browser preview" }));
+    invoke<AppInfo>("app_info").then(setAppInfo).catch(() => {
+      setAppInfo({ name: "Chronos", version: "dev", platform: "browser preview" });
+    });
+    loadClocks().catch((reason: unknown) => {
+      setError(reason instanceof Error ? reason.message : "Could not load saved world clocks.");
+    });
   }, []);
+
+  const filteredCities = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return cityOptions.filter((city) =>
+      !query || city.city.toLowerCase().includes(query) ||
+      city.timezone.toLowerCase().includes(query) ||
+      city.region.toLowerCase().includes(query)
+    );
+  }, [search]);
+
+  async function addClock(city: CityOption) {
+    setError("");
+    try {
+      await invoke("add_world_clock", {
+        cityLabel: city.city,
+        timezoneId: city.timezone,
+        customLabel: null,
+      });
+      await loadClocks();
+      setIsAdding(false);
+      setSearch("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  async function removeClock(id: number) {
+    setError("");
+    try {
+      await invoke("delete_world_clock", { id });
+      await loadClocks();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
 
   return (
     <main className="app-shell">
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark"><Clock3 size={19} /></div>
-          <span>chronos</span>
-          <span className="brand-version">0.1</span>
+          <span>chronos</span><span className="brand-version">0.1</span>
         </div>
         <div className="nav-label">WORKSPACE</div>
         <nav className="navigation" aria-label="Main navigation">
@@ -70,7 +148,9 @@ export default function App() {
               <h1>World clock</h1>
               <p>Keep the important timezones close. Plan your day across the world.</p>
             </div>
-            <button className="primary-button" disabled title="City search is part of the next implementation step"><Plus size={16} /> Add location</button>
+            <button className="primary-button" onClick={() => { setError(""); setIsAdding(true); }}>
+              <Plus size={16} /> Add location
+            </button>
           </section>
 
           <section className="hero-card">
@@ -86,23 +166,34 @@ export default function App() {
 
           <section className="section-heading">
             <div><h2>Pinned locations</h2><p>Time at a glance, wherever work takes you.</p></div>
-            <span className="count-label">03 LOCATIONS</span>
+            <span className="count-label">{String(worldClocks.length).padStart(2, "0")} LOCATIONS</span>
           </section>
 
-          <section className="clock-grid">
-            {initialClocks.map((clock, index) => (
-              <article className="clock-card" key={clock.zone}>
-                <div className="clock-card-top"><span className="clock-label">{clock.label}</span><span className="utc-label">{clock.zone}</span></div>
-                <div className="city-name">{clock.city}</div>
-                <div className="city-time">{formatTime(clock.zone)}</div>
-                <div className="city-date">{formatDate(clock.zone)}</div>
-                <div className="clock-card-bottom">
-                  <span className="offset-label">UTC{new Intl.DateTimeFormat("en", { timeZone: clock.zone, timeZoneName: "shortOffset" }).formatToParts(now).find((part) => part.type === "timeZoneName")?.value.replace("GMT", "")}</span>
-                  <span>{index === 0 ? "Local" : "World clock"}</span>
-                </div>
-              </article>
-            ))}
-          </section>
+          {error && <div className="inline-error" role="alert">{error}</div>}
+
+          {worldClocks.length > 0 ? (
+            <section className="clock-grid">
+              {worldClocks.map((clock) => (
+                <article className="clock-card" key={clock.id}>
+                  <div className="clock-card-top">
+                    <span className="clock-label">{clock.customLabel || "World clock"}</span>
+                    <button className="remove-clock" aria-label={"Remove " + clock.cityLabel} onClick={() => removeClock(clock.id)}><X size={14} /></button>
+                  </div>
+                  <div className="city-name">{clock.cityLabel}</div>
+                  <div className="city-time">{formatTime(clock.timezoneId, now)}</div>
+                  <div className="city-date">{formatDate(clock.timezoneId, now)}</div>
+                  <div className="clock-card-bottom"><span className="offset-label">{formatOffset(clock.timezoneId, now)}</span><span>{clock.timezoneId}</span></div>
+                </article>
+              ))}
+            </section>
+          ) : (
+            <section className="empty-clocks">
+              <div className="empty-icon"><MapPin size={22} /></div>
+              <strong>No locations pinned yet</strong>
+              <span>Add cities to compare local times around the world.</span>
+              <button className="text-button" onClick={() => setIsAdding(true)}>Add your first location <ArrowUpRight size={15} /></button>
+            </section>
+          )}
 
           <section className="next-step-card">
             <div className="next-icon"><CalendarDays size={19} /></div>
@@ -113,6 +204,31 @@ export default function App() {
           <footer className="page-footer"><span>Built for people working across time.</span><span>{appInfo ? appInfo.name + " " + appInfo.version : "Chronos · local-first"}</span></footer>
         </div>
       </section>
+
+      {isAdding && (
+        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setIsAdding(false);
+        }}>
+          <section className="city-modal" role="dialog" aria-modal="true" aria-labelledby="add-city-title">
+            <div className="modal-heading">
+              <div><div className="eyebrow">WORLD CLOCKS</div><h2 id="add-city-title">Add a location</h2></div>
+              <button className="icon-button" aria-label="Close" onClick={() => setIsAdding(false)}><X size={17} /></button>
+            </div>
+            <label className="search-field"><Search size={16} /><input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search city or timezone…" /></label>
+            <div className="city-results">
+              {filteredCities.map((city) => (
+                <button className="city-result" key={city.timezone} onClick={() => addClock(city)}>
+                  <span className="city-result-icon"><Globe2 size={16} /></span>
+                  <span className="city-result-name"><strong>{city.city}</strong><small>{city.region} · {city.timezone}</small></span>
+                  <Plus size={16} />
+                </button>
+              ))}
+              {filteredCities.length === 0 && <div className="no-results">No matching cities. Try a city name or timezone region.</div>}
+            </div>
+            <p className="modal-note">Locations are stored locally on this device.</p>
+          </section>
+        </div>
+      )}
     </main>
   );
 }
