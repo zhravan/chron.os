@@ -3,6 +3,7 @@ use serde::Serialize;
 use tauri::{AppHandle, State};
 
 use crate::storage::{Database, WorldClock};
+use crate::vault::CredentialVault;
 
 #[derive(Serialize)]
 pub struct AppInfo {
@@ -99,4 +100,36 @@ pub fn add_world_clock(
 #[tauri::command]
 pub fn delete_world_clock(id: i64, database: State<'_, Database>) -> Result<(), String> {
     database.delete_world_clock(id).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn store_credential(
+    provider: String,
+    account_id: String,
+    secret: String,
+    database: State<'_, Database>,
+    vault: State<'_, crate::vault::OsCredentialVault>,
+) -> Result<String, String> {
+    let credential_ref = crate::vault::OsCredentialVault::new_reference();
+    vault.store(&credential_ref, &secret)?;
+    if let Err(error) = database.save_credential_reference(&provider, &account_id, &credential_ref) {
+        let _ = vault.delete(&credential_ref);
+        return Err(error);
+    }
+    Ok(credential_ref)
+}
+
+#[tauri::command]
+pub fn delete_credential(
+    provider: String,
+    account_id: String,
+    database: State<'_, Database>,
+    vault: State<'_, crate::vault::OsCredentialVault>,
+) -> Result<(), String> {
+    let Some(credential_ref) = database.credential_reference(&provider, &account_id)? else {
+        return Ok(());
+    };
+    vault.delete(&credential_ref)?;
+    database.delete_credential_reference(&provider, &account_id)?;
+    Ok(())
 }

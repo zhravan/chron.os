@@ -1,6 +1,8 @@
 mod commands;
 mod domain;
 mod storage;
+mod vault;
+mod security;
 
 use tauri::{
     image::Image,
@@ -38,6 +40,7 @@ pub fn run() {
             std::fs::create_dir_all(&app_data_dir)?;
             let database = storage::Database::new(app_data_dir.join("chronos.sqlite"))?;
             app.manage(database);
+            app.manage(vault::OsCredentialVault::default());
 
             let open = MenuItem::with_id(app, "open", "Open Chronos", true, None::<&str>)?;
             let separator = PredefinedMenuItem::separator(app)?;
@@ -73,6 +76,8 @@ pub fn run() {
             commands::list_world_clocks,
             commands::add_world_clock,
             commands::delete_world_clock,
+            commands::store_credential,
+            commands::delete_credential,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Chronos");

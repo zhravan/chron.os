@@ -22,7 +22,7 @@ The main window, local SQLite world-clock persistence, native tray menu, single-
 3. Calendar providers are isolated behind adapters.
 4. Rust core owns synchronization, reminder scheduling, persistence, and OS orchestration.
 5. React is a presentation layer, not the source of truth for reminders.
-6. Tokens live in the operating system credential store, never in plaintext SQLite or logs.
+6. Tokens live in the operating system credential store (Keychain, Credential Manager, or Linux Secret Service), never in plaintext SQLite or logs. Linux without Secret Service fails closed.
 7. Timed instants are stored in UTC with IANA timezone identifiers retained; all-day events are date ranges.
 8. Reminder jobs are durable and reconciled after startup, sync changes, sleep/resume, and timezone changes.
 
@@ -60,7 +60,7 @@ See the official [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/
 
 See [docs/adr](docs/adr) for accepted decisions on the desktop shell, event model, provider adapters, reminder engine, credential storage, Linux support, and desktop lifecycle.
 
-See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) for the current platform validation matrix and lifecycle contract.
+See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) for the current platform validation matrix, lifecycle contract, and credential-store behavior.
 
 ## Roadmap
 
