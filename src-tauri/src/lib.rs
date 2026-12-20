@@ -45,7 +45,8 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&open, &separator, &quit])?;
             let decoder = png::Decoder::new(std::io::Cursor::new(include_bytes!("../icons/icon.png")));
             let mut reader = decoder.read_info()?;
-            let mut pixels = vec![0; reader.output_buffer_size()];
+            let buffer_size = reader.output_buffer_size().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "Invalid tray icon PNG"))?;
+            let mut pixels = vec![0; buffer_size];
             let info = reader.next_frame(&mut pixels)?;
             let icon = Image::new_owned(pixels[..info.buffer_size()].to_vec(), info.width, info.height);
 
