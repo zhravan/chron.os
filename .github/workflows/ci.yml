@@ -18,6 +18,7 @@ jobs:
       - run: npm install
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run test
 
   rust:
     name: Rust checks (${{ matrix.os }})
@@ -39,3 +40,4 @@ jobs:
       - run: npm install
       - run: npm run build
       - run: cargo check --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
