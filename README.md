@@ -13,7 +13,7 @@ A local-first, open-source desktop companion for world clocks, calendars, and me
 
 **Early foundation scaffold — not yet a usable calendar or reminder product.**
 
-The `feat/foundation-scaffold` branch contains the initial Tauri 2 + React + TypeScript + Rust shell, a first visual world-clock screen, a minimal Rust command bridge, architecture decision records, and CI checks. The displayed city clocks are prototype data; adding/searching/persisting locations and tray integration are still to be implemented.
+The `feat/foundation-scaffold` branch contains the initial Tauri 2 + React + TypeScript + Rust shell, a first visual world-clock screen, a minimal Rust command bridge, architecture decision records, and CI checks. The world-clock screen now supports a curated city/timezone search and persists pinned locations in a local SQLite database. Tray integration, arbitrary timezone lookup, reordering, and full platform lifecycle behavior are still to be implemented.
 
 ## Principles
 
