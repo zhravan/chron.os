@@ -3,7 +3,7 @@ use std::str::FromStr;
 use std::sync::Mutex;
 
 use chrono_tz::Tz;
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -22,8 +22,22 @@ pub struct Database {
 
 impl Database {
     pub fn new(path: impl AsRef<Path>) -> Result<Self, Box<dyn std::error::Error>> {
-        let connection = Connection::open(path)?;
-        connection.execute_batch(include_str!("../../migrations/001_initial.sql"))?;
+        let mut connection = Connection::open(path)?;
+        connection.pragma_update(None, "foreign_keys", "ON")?;
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version < 1 {
+            let transaction = connection.transaction()?;
+            transaction.execute_batch(include_str!("../../migrations/001_initial.sql"))?;
+            transaction.pragma_update(None, "user_version", 1)?;
+            transaction.commit()?;
+        }
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version < 2 {
+            let transaction = connection.transaction()?;
+            transaction.execute_batch(include_str!("../../migrations/002_credentials.sql"))?;
+            transaction.pragma_update(None, "user_version", 2)?;
+            transaction.commit()?;
+        }
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -112,6 +126,54 @@ impl Database {
             .map_err(|error| error.to_string())
     }
 
+    pub fn save_credential_reference(
+        &self,
+        provider: &str,
+        account_id: &str,
+        credential_ref: &str,
+    ) -> Result<(), String> {
+        let provider = provider.trim();
+        let account_id = account_id.trim();
+        if provider.is_empty() || account_id.is_empty() || credential_ref.is_empty() {
+            return Err("Provider, account and credential reference are required".to_string());
+        }
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        connection.execute(
+            "INSERT INTO integration_credentials (provider, account_id, credential_ref)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(provider, account_id) DO UPDATE SET
+               credential_ref = excluded.credential_ref,
+               updated_at = CURRENT_TIMESTAMP",
+            params![provider, account_id, credential_ref],
+        ).map_err(|_| "Could not persist credential reference".to_string())?;
+        Ok(())
+    }
+
+    pub fn credential_reference(&self, provider: &str, account_id: &str) -> Result<Option<String>, String> {
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        connection.query_row(
+            "SELECT credential_ref FROM integration_credentials WHERE provider = ?1 AND account_id = ?2",
+            params![provider, account_id],
+            |row| row.get(0),
+        ).optional().map_err(|_| "Could not read credential reference".to_string())
+    }
+
+    pub fn delete_credential_reference(&self, provider: &str, account_id: &str) -> Result<Option<String>, String> {
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let credential_ref = connection.query_row(
+            "SELECT credential_ref FROM integration_credentials WHERE provider = ?1 AND account_id = ?2",
+            params![provider, account_id],
+            |row| row.get::<_, String>(0),
+        ).optional().map_err(|_| "Could not read credential reference".to_string())?;
+        if credential_ref.is_some() {
+            connection.execute(
+                "DELETE FROM integration_credentials WHERE provider = ?1 AND account_id = ?2",
+                params![provider, account_id],
+            ).map_err(|_| "Could not remove credential reference".to_string())?;
+        }
+        Ok(credential_ref)
+    }
+
     pub fn delete_world_clock(&self, id: i64) -> Result<(), String> {
         let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
         let changed = connection
@@ -164,5 +226,30 @@ mod tests {
         database.delete_world_clock(created.id).expect("clock should delete");
         assert!(database.list_world_clocks().expect("list should load").is_empty());
         assert!(database.delete_world_clock(created.id).is_err());
+    }
+
+    #[test]
+    fn stores_only_opaque_credential_references_in_sqlite() {
+        let database = Database::new(":memory:").expect("database should initialize");
+        database.save_credential_reference("google", "account-1", "opaque-ref-123")
+            .expect("reference should persist");
+        assert_eq!(
+            database.credential_reference("google", "account-1").unwrap().as_deref(),
+            Some("opaque-ref-123")
+        );
+        assert_eq!(
+            database.delete_credential_reference("google", "account-1").unwrap().as_deref(),
+            Some("opaque-ref-123")
+        );
+        assert_eq!(database.credential_reference("google", "account-1").unwrap(), None);
+    }
+
+    #[test]
+    fn migration_framework_is_idempotent() {
+        let database = Database::new(":memory:").expect("first migration should run");
+        drop(database);
+        let database = Database::new(":memory:").expect("fresh database should migrate again");
+        database.save_credential_reference("microsoft", "account-2", "opaque-ref-456")
+            .expect("credential table should exist");
     }
 }

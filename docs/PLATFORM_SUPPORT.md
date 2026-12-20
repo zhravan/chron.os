@@ -26,3 +26,9 @@ A successful compile is not proof that a tray is visible in every Linux session.
 ## Known lifecycle boundary
 
 Tauri's cross-platform run loop exposes resume, but does not provide a uniform cross-platform suspend and timezone-change event in this implementation. Those need platform-specific adapters before Chronos can claim complete sleep/resume and timezone-change coverage. Do not infer these events from wall-clock polling.
+
+## Credential storage
+
+Chronos uses the operating system credential store through the Rust keyring adapter. macOS uses Keychain, Windows uses Credential Manager, and Linux uses Secret Service over the user D-Bus session. Linux systems without an unlocked Secret Service cannot connect calendar accounts. There is deliberately no plaintext fallback.
+
+The SQLite `integration_credentials` table contains provider, account identifier and an opaque credential reference only. Secret values stay in the OS store and retrieval is restricted to Rust provider code.
