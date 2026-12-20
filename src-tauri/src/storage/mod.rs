@@ -123,3 +123,46 @@ impl Database {
         Ok(())
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::Database;
+
+    #[test]
+    fn persists_and_lists_world_clocks() {
+        let database = Database::new(":memory:").expect("in-memory database should initialize");
+        let created = database
+            .add_world_clock("Bengaluru", "Asia/Kolkata", Some("Home"))
+            .expect("valid timezone should be accepted");
+
+        let clocks = database.list_world_clocks().expect("clocks should load");
+        assert_eq!(clocks.len(), 1);
+        assert_eq!(clocks[0].id, created.id);
+        assert_eq!(clocks[0].city_label, "Bengaluru");
+        assert_eq!(clocks[0].custom_label.as_deref(), Some("Home"));
+    }
+
+    #[test]
+    fn rejects_invalid_timezones_and_duplicate_zones() {
+        let database = Database::new(":memory:").expect("in-memory database should initialize");
+        assert!(database.add_world_clock("Nowhere", "Not/A_Timezone", None).is_err());
+
+        database
+            .add_world_clock("Bengaluru", "Asia/Kolkata", None)
+            .expect("first timezone should be accepted");
+        assert!(database.add_world_clock("Mumbai", "Asia/Kolkata", None).is_err());
+    }
+
+    #[test]
+    fn deletes_world_clock() {
+        let database = Database::new(":memory:").expect("in-memory database should initialize");
+        let created = database
+            .add_world_clock("London", "Europe/London", None)
+            .expect("clock should be created");
+
+        database.delete_world_clock(created.id).expect("clock should delete");
+        assert!(database.list_world_clocks().expect("list should load").is_empty());
+        assert!(database.delete_world_clock(created.id).is_err());
+    }
+}
