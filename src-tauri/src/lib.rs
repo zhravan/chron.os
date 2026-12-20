@@ -43,7 +43,11 @@ pub fn run() {
             let separator = PredefinedMenuItem::separator(app)?;
             let quit = MenuItem::with_id(app, "quit", "Quit Chronos", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &separator, &quit])?;
-            let icon = Image::from_bytes(include_bytes!("../icons/icon.png"))?;
+            let decoder = png::Decoder::new(std::io::Cursor::new(include_bytes!("../icons/icon.png")));
+            let mut reader = decoder.read_info()?;
+            let mut pixels = vec![0; reader.output_buffer_size()];
+            let info = reader.next_frame(&mut pixels)?;
+            let icon = Image::new_owned(pixels[..info.buffer_size()].to_vec(), info.width, info.height);
 
             TrayIconBuilder::with_id("chronos-tray")
                 .icon(icon)
