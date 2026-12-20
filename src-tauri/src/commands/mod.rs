@@ -69,7 +69,7 @@ pub fn desktop_capabilities() -> DesktopCapabilities {
 pub fn set_launch_at_login(enabled: bool, app: AppHandle) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
     let manager = app.autolaunch();
-    if enabled { manager.enable() } else { manager.disable() }
+    (if enabled { manager.enable() } else { manager.disable() })
         .map_err(|error| error.to_string())
 }
 
