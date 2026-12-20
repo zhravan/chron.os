@@ -11,9 +11,9 @@ A local-first, open-source desktop companion for world clocks, calendars, and me
 
 ## Current status
 
-**Early foundation scaffold — not yet a usable calendar or reminder product.**
+**Early foundation scaffold with native desktop lifecycle groundwork.**
 
-The `feat/foundation-scaffold` branch contains the initial Tauri 2 + React + TypeScript + Rust shell, a first visual world-clock screen, a minimal Rust command bridge, architecture decision records, and CI checks. The world-clock screen now supports a curated city/timezone search and persists pinned locations in a local SQLite database. Tray integration, arbitrary timezone lookup, reordering, and full platform lifecycle behavior are still to be implemented.
+The main window, local SQLite world-clock persistence, native tray menu, single-instance focus behavior, and OS autostart adapter are implemented in the Rust/Tauri shell. Closing the main window hides Chronos; use the tray's Quit action to stop the process. Linux tray behavior remains desktop-environment dependent and requires runtime validation.
 
 ## Principles
 
@@ -25,18 +25,6 @@ The `feat/foundation-scaffold` branch contains the initial Tauri 2 + React + Typ
 6. Tokens live in the operating system credential store, never in plaintext SQLite or logs.
 7. Timed instants are stored in UTC with IANA timezone identifiers retained; all-day events are date ranges.
 8. Reminder jobs are durable and reconciled after startup, sync changes, sleep/resume, and timezone changes.
-
-## Proposed stack
-
-- Tauri 2 desktop shell
-- React + TypeScript UI
-- Rust application core
-- SQLite local persistence
-- Google Calendar API
-- Microsoft Graph Calendar API
-- EventKit native bridge for macOS Calendar
-- CalDAV adapter for compatible servers, including tested iCloud flows
-- OS credential vault for OAuth credentials
 
 ## Run the development preview
 
@@ -70,7 +58,9 @@ See the official [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/
 
 ## Architecture decisions
 
-See [docs/adr](docs/adr) for accepted decisions on the desktop shell, event model, provider adapters, reminder engine, credential storage, and Linux support.
+See [docs/adr](docs/adr) for accepted decisions on the desktop shell, event model, provider adapters, reminder engine, credential storage, Linux support, and desktop lifecycle.
+
+See [docs/PLATFORM_SUPPORT.md](docs/PLATFORM_SUPPORT.md) for the current platform validation matrix and lifecycle contract.
 
 ## Roadmap
 

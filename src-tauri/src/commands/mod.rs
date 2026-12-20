@@ -1,6 +1,6 @@
 use chrono::{Local, SecondsFormat};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::storage::{Database, WorldClock};
 
@@ -15,6 +15,15 @@ pub struct AppInfo {
 pub struct SystemClock {
     now_utc: String,
     timezone: String,
+}
+
+#[derive(Serialize)]
+pub struct DesktopCapabilities {
+    platform: &'static str,
+    desktop_environment: Option<String>,
+    tray_supported_by_build: bool,
+    lifecycle_events: Vec<&'static str>,
+    notes: Vec<&'static str>,
 }
 
 #[tauri::command]
@@ -33,6 +42,41 @@ pub fn system_clock() -> SystemClock {
         now_utc: now.to_rfc3339_opts(SecondsFormat::Millis, true),
         timezone: now.offset().to_string(),
     }
+}
+
+#[tauri::command]
+pub fn desktop_capabilities() -> DesktopCapabilities {
+    let desktop_environment = std::env::var("XDG_CURRENT_DESKTOP")
+        .or_else(|_| std::env::var("XDG_SESSION_DESKTOP"))
+        .ok();
+    let mut notes = Vec::new();
+    if std::env::consts::OS == "linux" && desktop_environment.is_none() {
+        notes.push("Desktop environment could not be detected; tray availability depends on the host session.");
+    }
+    if std::env::consts::OS == "linux" {
+        notes.push("Linux tray behavior must be validated on the target desktop environment.");
+    }
+    DesktopCapabilities {
+        platform: std::env::consts::OS,
+        desktop_environment,
+        tray_supported_by_build: true,
+        lifecycle_events: vec!["system-resumed"],
+        notes,
+    }
+}
+
+#[tauri::command]
+pub fn set_launch_at_login(enabled: bool, app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let manager = app.autolaunch();
+    (if enabled { manager.enable() } else { manager.disable() })
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn launch_at_login_enabled(app: AppHandle) -> Result<bool, String> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(|error| error.to_string())
 }
 
 #[tauri::command]
