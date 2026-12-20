@@ -9,9 +9,11 @@ A local-first, open-source desktop companion for world clocks, calendars, and me
 - Notifications: native OS notifications plus an optional custom meeting popup
 - Product scope: Clocker-style world clocks plus agenda and meeting assistance
 
-## Status
+## Current status
 
-Planning / greenfield. The repository currently has no application implementation. This README records the initial product direction.
+**Early foundation scaffold — not yet a usable calendar or reminder product.**
+
+The `feat/foundation-scaffold` branch contains the initial Tauri 2 + React + TypeScript + Rust shell, a first visual world-clock screen, a minimal Rust command bridge, architecture decision records, and CI checks. The world-clock screen now supports a curated city/timezone search and persists pinned locations in a local SQLite database. Tray integration, arbitrary timezone lookup, reordering, and full platform lifecycle behavior are still to be implemented.
 
 ## Principles
 
@@ -36,19 +38,43 @@ Planning / greenfield. The repository currently has no application implementatio
 - CalDAV adapter for compatible servers, including tested iCloud flows
 - OS credential vault for OAuth credentials
 
-## Initial milestones
+## Run the development preview
 
-| Milestone | Outcome |
-|---|---|
-| M0 Definition | PRD, architecture decisions, event and UX models |
-| M1 Foundation | Desktop shell, tray, SQLite, secure storage spike, CI matrix |
-| M2 World clock | Search, pinned clocks, timezone comparison, offline support |
-| M3 Calendar core | Unified event model and Google sync |
-| M4 Providers | Microsoft, EventKit and CalDAV capability-tested adapters |
-| M5 Agenda | Unified timeline, calendar filters, meeting links |
-| M6 Reminders | Persistent scheduler, native notifications, popup and actions |
-| M7 Hardening | DST, recurrence, restart, sleep/resume, offline and security tests |
-| M8 Public beta | Packaging, docs, privacy review and release checklist |
+Prerequisites: Node.js 22+, Rust stable, and the Tauri system prerequisites for your operating system.
+
+```bash
+npm install
+npm run dev
+```
+
+To run the desktop shell:
+
+```bash
+npm run tauri dev
+```
+
+To check the frontend:
+
+```bash
+npm run typecheck
+npm run build
+```
+
+To check the Rust core:
+
+```bash
+cargo check --manifest-path src-tauri/Cargo.toml
+```
+
+See the official [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for platform-specific system dependencies.
+
+## Architecture decisions
+
+See [docs/adr](docs/adr) for accepted decisions on the desktop shell, event model, provider adapters, reminder engine, credential storage, and Linux support.
+
+## Roadmap
+
+See [docs/ROADMAP.md](docs/ROADMAP.md) and the [GitHub issue tracker](https://github.com/zhravan/chron.os/issues).
 
 ## Scope exclusions for v1
 
@@ -58,22 +84,6 @@ Planning / greenfield. The repository currently has no application implementatio
 - AI transcription, recording or summaries
 - Team administration
 
-## Repository layout (target)
+## License
 
-```text
-apps/desktop/
-  src/                         # React UI
-  src-tauri/src/
-    domain/                    # Provider-independent models
-    providers/                 # Google, Microsoft, EventKit, CalDAV
-    sync/                      # Sync orchestration
-    scheduler/                 # Persistent reminder engine
-    notifications/             # Native + popup dispatch
-    platform/                  # OS adapters
-    storage/                   # SQLite repositories and migrations
-packages/ui/
-packages/shared-types/
-docs/
-```
-
-See `docs/` for the detailed PRD, architecture, roadmap, data model, and UX flows. License is not yet selected; add a LICENSE before accepting external contributions or publishing a stable release.
+License is not yet selected. Add a LICENSE before accepting external contributions or publishing a stable release.

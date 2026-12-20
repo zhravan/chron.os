@@ -6,7 +6,7 @@ Milestones are outcome-based; calendar API and desktop notification unknowns mus
 PRD, architecture, domain glossary, event model, UX flows and ADRs. Exit: high-risk assumptions recorded and reviewed.
 
 ## M1 — Desktop foundation
-Tauri/React/Rust workspace, app lifecycle, single-instance behavior, tray, SQLite migrations, credential-store spike, CI build matrix and platform capability diagnostics. Exit: launch, tray, open/close, restart and persistence work on macOS, Windows and Linux.
+Tauri/React/Rust workspace and minimal app metadata bridge are scaffolded. Local SQLite initialization and the first world-clock migration are implemented. Remaining: app lifecycle, single-instance behavior, tray, secure credential-store abstraction, and platform capability diagnostics. Exit: launch, tray, open/close, restart and persistence work on macOS, Windows and Linux.
 
 ## M2 — World clock
 Timezone search, pinned cities, labels, reorder, 12/24-hour settings, comparison and time scroller. Exit: fully offline and DST-tested.
