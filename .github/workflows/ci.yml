@@ -1,10 +1,17 @@
 name: CI
+run-name: CI / ${{ github.event_name }} / ${{ github.ref_name }}
 
 on:
+  # Run push CI only after commits land on main. Feature-branch changes are
+  # validated by the pull_request event below, avoiding duplicate checks.
   push:
-    branches: [main, "feat/**", "fix/**"]
+    branches: [main]
   pull_request:
     branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   frontend:
