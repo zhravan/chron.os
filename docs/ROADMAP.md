@@ -12,7 +12,7 @@ Tauri/React/Rust workspace and minimal app metadata bridge are scaffolded. Local
 Implemented in the offline world-clock feature branch: bundled IANA timezone catalog, pinned cities (including multiple cities sharing one timezone), custom labels, reorder, persisted 12/24-hour setting, comparison slider, and DST/date-line transition tests. Remaining: verify packaged desktop runtime and visual behavior on each supported OS.
 
 ## M3 — Calendar core + Google
-Provider interface, account/calendar/event schema, Google desktop OAuth, initial and incremental sync, token refresh/revocation, normalization and sync diagnostics. Exit: idempotent sync, restart recovery and cursor invalidation handling.
+In progress: provider-neutral event and provider contracts plus SQLite account/calendar/event/cursor schema are being established first. Next: Google desktop OAuth with PKCE, account/calendar discovery, initial and incremental sync, token refresh/revocation, idempotent transactional event/cursor persistence and sync diagnostics. Exit: idempotent sync, restart recovery and cursor invalidation handling.
 
 ## M4 — Microsoft + Apple providers
 Microsoft Graph OAuth and delta sync, macOS EventKit adapter, CalDAV/iCloud authentication and sync spike, provider conformance tests. Exit: supported features and limitations documented per provider.

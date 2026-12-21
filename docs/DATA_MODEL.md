@@ -1,61 +1,41 @@
 # Chronos Local Data Model
 
-Logical schema proposal; concrete SQL and migrations are implementation tasks.
+Chronos stores non-secret account metadata, selected calendars, normalized event cache and provider sync state in SQLite. OAuth secrets remain exclusively in the operating-system credential vault; the existing `integration_credentials` table contains opaque vault references only.
 
-## provider_accounts
-- id (local UUID, primary key)
-- provider
-- provider_subject_id
-- display_name
-- credential_reference (opaque OS vault key only)
-- status, created_at, updated_at, last_authenticated_at
+## provider_accounts (migration 004)
+- `id`: local stable account UUID, primary key
+- `provider`: google, microsoft, caldav, apple_eventkit
+- `provider_subject_id`: provider-scoped stable subject identifier
+- `display_name`, `status`, authentication/sync timestamps
+- Unique: provider + provider_subject_id
+
+The credential reference is associated with the same local account ID in `integration_credentials`; it is not duplicated in calendar metadata.
 
 ## calendars
-- id, account_id, provider_calendar_id
-- name, color, is_selected, sync_enabled
-- access_role, sync_cursor, sync_cursor_updated_at
-- last_synced_at, sync_status
+- `id`: local stable calendar UUID, primary key
+- `account_id`: provider account foreign key
+- `provider_calendar_id`: provider-scoped calendar ID
+- `name`, `description`, `color`, `access_role`, `is_primary`
+- `is_selected`, `sync_enabled`, `sync_status`, `last_synced_at`
 - Unique: account_id + provider_calendar_id
 
 ## events
-- id, account_id, calendar_id, provider_event_id, occurrence_id
-- recurring_event_id
-- title, description (sensitive)
-- start_at_utc, end_at_utc (timed events)
-- start_date, end_date_exclusive (all-day events)
-- timezone_id, is_all_day, status, response_status
-- location, meeting_url, provider_version, provider_updated_at, last_synced_at
-- optional raw_payload_ref under explicit retention/privacy rules
-- Unique identity: account_id + calendar_id + provider_event_id + occurrence_id
+- Local UUID primary key and provider-scoped identity: account_id + calendar_id + provider_event_id + occurrence_id
+- `recurring_event_id`, title, description, location and meeting URL
+- Timed events: `start_at_utc`, `end_at_utc`, optional IANA `timezone_id`
+- All-day events: `start_date`, exclusive `end_date_exclusive`; never midnight-UTC timestamps
+- `status`, `response_status`, provider version/update time and local sync timestamps
+- Database constraints enforce mutually exclusive timed/all-day representations and positive duration/date ranges.
 
-## event_attendees
-- event_id, provider_attendee_id, email, display_name
-- response_status, is_organizer
-- Treat attendee data as sensitive.
+## sync_cursors
+- `account_id`, `calendar_id`, `query_fingerprint`, opaque provider cursor and update timestamp
+- Composite primary key: account_id + calendar_id + query_fingerprint
+- Cursor updates must be committed atomically with corresponding event changes.
 
-## recurrence
-- event_id, recurrence_definition, recurrence_timezone
-- series_id, original_occurrence_start, exception_kind
-- Retain provider-specific data when conversion cannot be lossless.
+## Remaining planned tables
+- `event_attendees`: provider attendee ID, email, display name, response status and organizer flag. Treat attendee data as sensitive.
+- Recurrence metadata: series definitions, recurrence timezone, original occurrence start and exception kind. Retain provider-specific data when conversion cannot be lossless.
+- `reminder_rules`, `reminder_jobs`, `notification_history`: durable reminder policy and delivery state (later milestone).
 
-## world_clocks
-- id, timezone_id, city_label, custom_label, sort_order, created_at
-
-## reminder_rules
-- id, scope (global/account/calendar/event), scope_ref
-- offset_seconds, channel (native/popup/both), enabled, priority
-- created_at, updated_at
-
-Rule precedence: event > calendar > account > global. Define whether rules replace or merge in ADR-004.
-
-## reminder_jobs
-- id, event_id, rule_id, scheduled_at_utc, channel
-- idempotency_key (unique)
-- status (pending/scheduled_os/delivered/snoozed/cancelled/failed)
-- attempt_count, next_attempt_at, snoozed_until, created_at, updated_at
-
-## notification_history
-- id, reminder_job_id, channel, result, delivered_at, action_taken, error_code
-
-## Lifecycle
-Disconnect removes credentials and disables sync. The user chooses whether cached events are retained or deleted. Deleting an account cascades its calendars/events/attendees/jobs. World clocks and general preferences are independent. Backups must not include vault secrets.
+## Lifecycle and privacy
+Disconnect removes OS-vault credentials and disables sync. The user chooses whether cached events are retained or deleted. Deleting an account cascades its calendars, events and sync cursors. World clocks and general preferences are independent. Backups must not include vault secrets.

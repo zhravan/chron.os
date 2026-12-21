@@ -14,6 +14,14 @@ Initial targets:
 
 Calendar access is read-only in the first release. Do not embed client secrets in the desktop binary. Store refresh credentials in the OS credential vault. Never ask for an Apple Account primary password.
 
+## Core contract
+
+The Rust core defines a provider-neutral `CalendarProvider` interface. Adapters expose calendar discovery, initial sync, incremental sync and capability reporting through typed results. A sync batch contains normalized changed events, removed identities, the next cursor, pagination state and an explicit full-resync signal.
+
+The coordinator must persist a batch's event changes and cursor in one SQLite transaction. Cursor identity is scoped by local account, local calendar and a stable query fingerprint. Provider-issued cursor values remain opaque and are never shared between calendars or query shapes.
+
+The normalized event model distinguishes timed instants (UTC plus optional IANA timezone) from all-day date ranges (date-only start and exclusive end). Recurring instances retain occurrence identity. Provider adapters must not silently flatten cancellation or recurrence exceptions.
+
 ## Consequences
 - New providers do not require provider-specific UI.
 - Apple Calendar on macOS and iCloud CalDAV are distinct integrations.
