@@ -3,6 +3,8 @@ use std::str::FromStr;
 use std::sync::Mutex;
 
 use chrono_tz::Tz;
+use chrono::SecondsFormat;
+use crate::domain::{CalendarEvent, EventStatus, EventTime, ProviderCalendar, ProviderEventIdentity, ResponseStatus};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
@@ -14,6 +16,21 @@ pub struct ProviderAccountSummary {
     pub provider: String,
     pub display_name: String,
     pub status: String,
+    pub last_synced_at: Option<String>,
+}
+
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarSummary {
+    pub id: String,
+    pub account_id: String,
+    pub provider_calendar_id: String,
+    pub name: String,
+    pub color: Option<String>,
+    pub is_primary: bool,
+    pub is_selected: bool,
+    pub sync_status: String,
     pub last_synced_at: Option<String>,
 }
 
@@ -294,6 +311,145 @@ impl Database {
         let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
         connection.query_row("SELECT value FROM app_preferences WHERE key = ?1", [key], |row| row.get(0))
             .optional().map_err(|_| "Could not read application preference".to_string())
+    }
+
+
+    pub fn save_provider_calendars(
+        &self, account_id: &str, calendars: &[ProviderCalendar],
+    ) -> Result<Vec<CalendarSummary>, String> {
+        let mut connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let transaction = connection.transaction().map_err(|_| "Could not start calendar update")?;
+        for calendar in calendars {
+            let existing: Option<String> = transaction.query_row(
+                "SELECT id FROM calendars WHERE account_id = ?1 AND provider_calendar_id = ?2",
+                params![account_id, calendar.provider_calendar_id], |row| row.get(0),
+            ).optional().map_err(|_| "Could not find saved calendar".to_string())?;
+            let id = existing.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            transaction.execute(
+                "INSERT INTO calendars (id, account_id, provider_calendar_id, name, description, color, access_role, is_primary)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT(account_id, provider_calendar_id) DO UPDATE SET
+                   name = excluded.name, description = excluded.description, color = excluded.color,
+                   access_role = excluded.access_role, is_primary = excluded.is_primary,
+                   updated_at = CURRENT_TIMESTAMP",
+                params![id, account_id, calendar.provider_calendar_id, calendar.name,
+                    calendar.description, calendar.color, calendar.access_role, calendar.is_primary],
+            ).map_err(|_| "Could not save calendar details".to_string())?;
+        }
+        transaction.commit().map_err(|_| "Could not commit calendar update".to_string())?;
+        self.list_calendars(account_id)
+    }
+
+    pub fn list_calendars(&self, account_id: &str) -> Result<Vec<CalendarSummary>, String> {
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let mut statement = connection.prepare(
+            "SELECT id, account_id, provider_calendar_id, name, color, is_primary, is_selected, sync_status, last_synced_at
+             FROM calendars WHERE account_id = ?1 ORDER BY is_primary DESC, name COLLATE NOCASE"
+        ).map_err(|_| "Could not query calendars".to_string())?;
+        let rows = statement.query_map([account_id], |row| Ok(CalendarSummary {
+            id: row.get(0)?, account_id: row.get(1)?, provider_calendar_id: row.get(2)?,
+            name: row.get(3)?, color: row.get(4)?, is_primary: row.get::<_, i64>(5)? != 0,
+            is_selected: row.get::<_, i64>(6)? != 0, sync_status: row.get(7)?, last_synced_at: row.get(8)?,
+        })).map_err(|_| "Could not read calendars".to_string())?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|_| "Could not read calendars".to_string())
+    }
+
+    pub fn set_calendar_selected(&self, account_id: &str, calendar_id: &str, selected: bool) -> Result<(), String> {
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let changed = connection.execute(
+            "UPDATE calendars SET is_selected = ?1, sync_enabled = ?1, updated_at = CURRENT_TIMESTAMP
+             WHERE account_id = ?2 AND id = ?3",
+            params![selected, account_id, calendar_id],
+        ).map_err(|_| "Could not update calendar selection".to_string())?;
+        if changed == 0 { return Err("Calendar not found for this account".into()); }
+        Ok(())
+    }
+
+    pub fn sync_cursor(&self, account_id: &str, calendar_id: &str, fingerprint: &str) -> Result<Option<String>, String> {
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        connection.query_row(
+            "SELECT cursor FROM sync_cursors WHERE account_id = ?1 AND calendar_id = ?2 AND query_fingerprint = ?3",
+            params![account_id, calendar_id, fingerprint], |row| row.get(0),
+        ).optional().map_err(|_| "Could not read calendar sync cursor".to_string())
+    }
+
+    pub fn persist_google_sync(
+        &self, account_id: &str, local_calendar_id: &str, fingerprint: &str,
+        events: &[CalendarEvent], removed: &[ProviderEventIdentity], next_cursor: &str,
+    ) -> Result<(), String> {
+        if next_cursor.is_empty() { return Err("Google did not return a sync cursor; sync was not committed".into()); }
+        let mut connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let transaction = connection.transaction().map_err(|_| "Could not start calendar sync transaction")?;
+        for event in events {
+            event.validate().map_err(|_| "Google returned an invalid calendar event")?;
+            let (start_at, end_at, start_date, end_date, timezone, all_day) = match &event.time {
+                EventTime::Timed { start_at_utc, end_at_utc, timezone_id } => (
+                    Some(start_at_utc.to_rfc3339_opts(SecondsFormat::Millis, true)),
+                    Some(end_at_utc.to_rfc3339_opts(SecondsFormat::Millis, true)),
+                    None, None, timezone_id.clone(), 0_i64,
+                ),
+                EventTime::AllDay { start_date, end_date_exclusive } => (
+                    None, None, Some(start_date.to_string()), Some(end_date_exclusive.to_string()), None, 1_i64,
+                ),
+            };
+            let status = match event.status { EventStatus::Confirmed => "confirmed", EventStatus::Tentative => "tentative", EventStatus::Cancelled => "cancelled" };
+            let response = event.response_status.map(|value| match value {
+                ResponseStatus::NeedsAction => "needs_action", ResponseStatus::Accepted => "accepted",
+                ResponseStatus::Declined => "declined", ResponseStatus::Tentative => "tentative",
+                ResponseStatus::Organizer => "organizer",
+            });
+            let updated = event.provider_updated_at.map(|value| value.to_rfc3339_opts(SecondsFormat::Millis, true));
+            transaction.execute(
+                "INSERT INTO events (id, account_id, calendar_id, provider_event_id, occurrence_id, recurring_event_id,
+                 title, description, start_at_utc, end_at_utc, start_date, end_date_exclusive, timezone_id, is_all_day,
+                 status, response_status, location, meeting_url, provider_version, provider_updated_at, last_synced_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, CURRENT_TIMESTAMP)
+                 ON CONFLICT(account_id, calendar_id, provider_event_id, occurrence_id) DO UPDATE SET
+                 recurring_event_id = excluded.recurring_event_id, title = excluded.title, description = excluded.description,
+                 start_at_utc = excluded.start_at_utc, end_at_utc = excluded.end_at_utc, start_date = excluded.start_date,
+                 end_date_exclusive = excluded.end_date_exclusive, timezone_id = excluded.timezone_id,
+                 is_all_day = excluded.is_all_day, status = excluded.status, response_status = excluded.response_status,
+                 location = excluded.location, meeting_url = excluded.meeting_url, provider_version = excluded.provider_version,
+                 provider_updated_at = excluded.provider_updated_at, last_synced_at = CURRENT_TIMESTAMP,
+                 updated_at = CURRENT_TIMESTAMP",
+                params![uuid::Uuid::new_v4().to_string(), account_id, local_calendar_id,
+                    event.identity.provider_event_id, event.identity.occurrence_id, event.recurring_event_id,
+                    event.title, event.description, start_at, end_at, start_date, end_date, timezone, all_day,
+                    status, response, event.location, event.meeting_url, event.provider_version, updated],
+            ).map_err(|_| "Could not save a synchronized calendar event".to_string())?;
+        }
+        for identity in removed {
+            transaction.execute(
+                "DELETE FROM events WHERE account_id = ?1 AND calendar_id = ?2 AND provider_event_id = ?3 AND occurrence_id = ?4",
+                params![account_id, local_calendar_id, identity.provider_event_id, identity.occurrence_id],
+            ).map_err(|_| "Could not remove a deleted calendar event".to_string())?;
+        }
+        transaction.execute(
+            "INSERT INTO sync_cursors(account_id, calendar_id, query_fingerprint, cursor)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(account_id, calendar_id, query_fingerprint) DO UPDATE SET
+               cursor = excluded.cursor, updated_at = CURRENT_TIMESTAMP",
+            params![account_id, local_calendar_id, fingerprint, next_cursor],
+        ).map_err(|_| "Could not save calendar sync cursor".to_string())?;
+        transaction.execute(
+            "UPDATE calendars SET sync_status = 'synced', last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?1 AND account_id = ?2", params![local_calendar_id, account_id],
+        ).map_err(|_| "Could not update calendar sync status".to_string())?;
+        transaction.execute(
+            "UPDATE provider_accounts SET last_synced_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?1",
+            [account_id],
+        ).map_err(|_| "Could not update account sync status".to_string())?;
+        transaction.commit().map_err(|_| "Could not commit calendar sync".to_string())?;
+        Ok(())
+    }
+
+    pub fn clear_sync_cursor(&self, account_id: &str, calendar_id: &str, fingerprint: &str) -> Result<(), String> {
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        connection.execute(
+            "DELETE FROM sync_cursors WHERE account_id = ?1 AND calendar_id = ?2 AND query_fingerprint = ?3",
+            params![account_id, calendar_id, fingerprint],
+        ).map_err(|_| "Could not invalidate calendar sync cursor".to_string())?;
+        Ok(())
     }
 
     pub fn delete_world_clock(&self, id: i64) -> Result<(), String> {
