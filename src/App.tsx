@@ -47,11 +47,15 @@ export default function App() {
   const [microsoftBusy,setMicrosoftBusy]=useState(false);
   const [microsoftCalendars,setMicrosoftCalendars]=useState<Record<string,CalendarSummary[]>>({});
   const [expandedMicrosoftAccount,setExpandedMicrosoftAccount]=useState<string|null>(null);
+  const [appleAccounts,setAppleAccounts]=useState<ProviderAccount[]>([]);
+  const [appleCalendars,setAppleCalendars]=useState<Record<string,CalendarSummary[]>>({});
+  const [expandedAppleAccount,setExpandedAppleAccount]=useState<string|null>(null);
+  const [appleBusy,setAppleBusy]=useState(false);
   async function loadClocks(){setWorldClocks(await invoke<WorldClock[]>("list_world_clocks"));}
   async function refresh(){await loadClocks();}
   useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),15000);return()=>window.clearInterval(timer);},[]);
   useEffect(()=>{
-    invoke<AppInfo>("app_info").then(setAppInfo).catch(()=>setAppInfo({name:"Chronos",version:"dev",platform:"browser preview"}));
+    invoke<AppInfo>("app_info").then(info=>{setAppInfo(info);if(info.platform==="macos")invoke<ProviderAccount[]>("list_apple_accounts").then(setAppleAccounts).catch(()=>setAppleAccounts([]));}).catch(()=>setAppInfo({name:"Chronos",version:"dev",platform:"browser preview"}));
     invoke<string[]>("timezone_catalog").then(setTimezones).catch(()=>setTimezones([]));
     invoke<string>("clock_hour_format").then(setHourFormat).catch(()=>undefined);
     loadClocks().catch((reason:unknown)=>setError(String(reason)));
@@ -137,6 +141,50 @@ export default function App() {
     catch(reason){setError(String(reason));}
     finally{setMicrosoftBusy(false);}
   }
+  async function connectApple(){
+    setAppleBusy(true);setError("");
+    try{const account=await invoke<ProviderAccount>("connect_apple_account");setAppleAccounts(current=>[...current.filter(item=>item.id!==account.id),account]);await loadAppleCalendars(account.id);}
+    catch(reason){setError(String(reason));}
+    finally{setAppleBusy(false);}
+  }
+  async function loadAppleCalendars(accountId:string){
+    setError("");
+    try{const calendars=await invoke<CalendarSummary[]>("list_apple_calendars",{accountId});setAppleCalendars(current=>({...current,[accountId]:calendars}));setExpandedAppleAccount(accountId);}
+    catch(reason){setError(String(reason));}
+  }
+  async function selectAppleCalendar(accountId:string,calendarId:string,selected:boolean){
+    try{await invoke("set_apple_calendar_selected",{accountId,calendarId,selected});setAppleCalendars(current=>({...current,[accountId]:(current[accountId]||[]).map(item=>item.id===calendarId?{...item,isSelected:selected}:item)}));}
+    catch(reason){setError(String(reason));}
+  }
+  async function syncAppleCalendar(accountId:string,calendarId:string){
+    setSyncingCalendar("apple:"+calendarId);setError("");
+    try{await invoke("sync_apple_calendar",{accountId,calendarId});await loadAppleCalendars(accountId);}
+    catch(reason){setError(String(reason));}
+    finally{setSyncingCalendar(null);}
+  }
+  async function disconnectApple(accountId:string){
+    if(!window.confirm("Disconnect Apple Calendar from Chronos and remove its local cache? Your macOS calendars and events will not be changed."))return;
+    try{await invoke("disconnect_apple_account",{accountId});setAppleAccounts(current=>current.filter(item=>item.id!==accountId));setAppleCalendars(current=>{const next={...current};delete next[accountId];return next;});if(expandedAppleAccount===accountId)setExpandedAppleAccount(null);}
+    catch(reason){setError(String(reason));}
+  }
+  useEffect(()=>{
+    if(appInfo?.platform!=="macos"||appleAccounts.length===0)return;
+    const refreshSelected=async()=>{
+      for(const account of appleAccounts){
+        try{
+          const calendars=await invoke<CalendarSummary[]>("list_apple_calendars",{accountId:account.id});
+          setAppleCalendars(current=>({...current,[account.id]:calendars}));
+          for(const calendar of calendars.filter(item=>item.isSelected)){
+            await invoke("sync_apple_calendar",{accountId:account.id,calendarId:calendar.id});
+          }
+        }catch(reason){setError(String(reason));}
+      }
+    };
+    const onFocus=()=>{void refreshSelected();};
+    window.addEventListener("focus",onFocus);
+    const timer=window.setInterval(()=>{void refreshSelected();},300000);
+    return()=>{window.clearInterval(timer);window.removeEventListener("focus",onFocus);};
+  },[appInfo?.platform,appleAccounts]);
   async function changeHourFormat(value:string){
     setHourFormat(value);
     try{await invoke("set_clock_hour_format",{format:value});}catch(reason){setError(String(reason));}
@@ -157,9 +205,10 @@ export default function App() {
           <div className="city-name">{clock.cityLabel}</div><div className="city-time">{formatTime(clock.timezoneId,shiftedNow,hourFormat)}</div><div className="city-date">{formatDate(clock.timezoneId,shiftedNow)}</div><div className="clock-card-bottom"><span className="offset-label">{formatOffset(clock.timezoneId,shiftedNow)}</span><span>{clock.timezoneId}</span></div>
         </article>)}</section>:<section className="empty-clocks"><div className="empty-icon"><MapPin size={22}/></div><strong>No locations pinned yet</strong><span>Add cities to compare local times around the world.</span><button className="text-button" onClick={()=>setIsAdding(true)}>Add your first location <ArrowUpRight size={15}/></button></section>}
         <section className="comparison-card"><div className="comparison-title"><div className="next-icon"><SlidersHorizontal size={18}/></div><div className="next-copy"><strong>Time comparison</strong><span>Move the timeline to compare another moment across every pinned city.</span></div><strong className="shift-value">{timeShift===0?"Now":timeShift>0?"+"+timeShift+"h":timeShift+"h"}</strong></div><input aria-label="Time comparison offset" type="range" min="-12" max="12" step="1" value={timeShift} onChange={e=>setTimeShift(Number(e.target.value))}/><div className="range-labels"><span>12 hours earlier</span><button onClick={()=>setTimeShift(0)}>Reset to now</button><span>12 hours later</span></div></section>
-        <section className="next-step-card"><div className="next-icon"><CalendarDays size={19}/></div><div className="next-copy"><strong>Bring your calendar into Chronos</strong><span>Connect Google or Microsoft calendars with read-only access. Accounts and sync state stay on this device.</span></div><div className="calendar-connect-actions"><button className="text-button" onClick={()=>{setError("");setGoogleConnecting(true);}}>Connect Google <ArrowUpRight size={15}/></button><button className="text-button" onClick={()=>{setError("");setMicrosoftConnecting(true);}}>Connect Microsoft <ArrowUpRight size={15}/></button></div></section>
+        <section className="next-step-card"><div className="next-icon"><CalendarDays size={19}/></div><div className="next-copy"><strong>Bring your calendar into Chronos</strong><span>Connect Google or Microsoft, or use Apple Calendar directly on macOS. Calendar access is read-only; sync state stays on this device.</span></div><div className="calendar-connect-actions"><button className="text-button" onClick={()=>{setError("");setGoogleConnecting(true);}}>Connect Google <ArrowUpRight size={15}/></button><button className="text-button" onClick={()=>{setError("");setMicrosoftConnecting(true);}}>Connect Microsoft <ArrowUpRight size={15}/></button>{appInfo?.platform==="macos"&&<button className="text-button" disabled={appleBusy} onClick={connectApple}>{appleBusy?"Requesting access…":"Enable Apple Calendar"} <ArrowUpRight size={15}/></button>}</div></section>
         {googleAccounts.length>0&&<section className="connected-accounts"><div className="connected-heading">CONNECTED GOOGLE ACCOUNTS</div>{googleAccounts.map(account=><div className="google-account-block" key={account.id}><div className="connected-account"><span className="connected-dot"/><div><strong>{account.displayName}</strong><small>Google Calendar · {account.status}</small></div><div className="google-account-actions"><button className="text-button" onClick={()=>expandedGoogleAccount===account.id?setExpandedGoogleAccount(null):loadGoogleCalendars(account.id)}>{expandedGoogleAccount===account.id?"Hide calendars":"Manage calendars"}</button><button className="text-button disconnect-google" onClick={()=>disconnectGoogle(account.id)}>Disconnect</button></div></div>{expandedGoogleAccount===account.id&&<div className="google-calendar-list">{(googleCalendars[account.id]||[]).map(calendar=><div className="google-calendar-row" key={calendar.id}><label><input type="checkbox" checked={calendar.isSelected} onChange={event=>selectGoogleCalendar(account.id,calendar.id,event.target.checked)}/><span className="google-calendar-name">{calendar.name}{calendar.isPrimary&&<small>Primary</small>}</span></label><div className="google-calendar-actions"><span>{calendar.syncStatus==="synced"?"Synced":calendar.syncStatus}</span><button className="text-button" disabled={!calendar.isSelected||syncingCalendar===calendar.id} onClick={()=>syncGoogleCalendar(account.id,calendar.id)}>{syncingCalendar===calendar.id?"Syncing…":"Sync now"}</button></div></div>)}</div>}</div>)}</section>}
         {microsoftAccounts.length>0&&<section className="connected-accounts"><div className="connected-heading">CONNECTED MICROSOFT ACCOUNTS</div>{microsoftAccounts.map(account=><div className="google-account-block" key={account.id}><div className="connected-account"><span className="connected-dot"/><div><strong>{account.displayName}</strong><small>Microsoft Outlook · {account.status}</small></div><div className="google-account-actions"><button className="text-button" onClick={()=>expandedMicrosoftAccount===account.id?setExpandedMicrosoftAccount(null):loadMicrosoftCalendars(account.id)}>{expandedMicrosoftAccount===account.id?"Hide calendars":"Manage calendars"}</button><button className="text-button disconnect-google" onClick={()=>disconnectMicrosoft(account.id)}>Disconnect</button></div></div>{expandedMicrosoftAccount===account.id&&<div className="google-calendar-list">{(microsoftCalendars[account.id]||[]).map(calendar=><div className="google-calendar-row" key={calendar.id}><label><input type="checkbox" checked={calendar.isSelected} onChange={event=>selectMicrosoftCalendar(account.id,calendar.id,event.target.checked)}/><span className="google-calendar-name">{calendar.name}{calendar.isPrimary&&<small>Default</small>}</span></label><div className="google-calendar-actions"><span>{calendar.syncStatus==="synced"?"Synced":calendar.syncStatus}</span><button className="text-button" disabled={!calendar.isSelected||syncingCalendar==="microsoft:"+calendar.id} onClick={()=>syncMicrosoftCalendar(account.id,calendar.id)}>{syncingCalendar==="microsoft:"+calendar.id?"Syncing…":"Sync now"}</button></div></div>)}</div>}</div>)}</section>}
+        {appInfo?.platform==="macos"&&appleAccounts.length>0&&<section className="connected-accounts"><div className="connected-heading">CONNECTED APPLE CALENDAR</div>{appleAccounts.map(account=><div className="google-account-block" key={account.id}><div className="connected-account"><span className="connected-dot"/><div><strong>{account.displayName}</strong><small>On-device EventKit · {account.status}</small></div><div className="google-account-actions"><button className="text-button" onClick={()=>expandedAppleAccount===account.id?setExpandedAppleAccount(null):loadAppleCalendars(account.id)}>{expandedAppleAccount===account.id?"Hide calendars":"Manage calendars"}</button><button className="text-button disconnect-google" onClick={()=>disconnectApple(account.id)}>Disconnect</button></div></div>{expandedAppleAccount===account.id&&<div className="google-calendar-list">{(appleCalendars[account.id]||[]).map(calendar=><div className="google-calendar-row" key={calendar.id}><label><input type="checkbox" checked={calendar.isSelected} onChange={event=>selectAppleCalendar(account.id,calendar.id,event.target.checked)}/><span className="google-calendar-name">{calendar.name}{calendar.isPrimary&&<small>Default</small>}</span></label><div className="google-calendar-actions"><span>{calendar.syncStatus==="synced"?"Synced":calendar.syncStatus}</span><button className="text-button" disabled={!calendar.isSelected||syncingCalendar==="apple:"+calendar.id} onClick={()=>syncAppleCalendar(account.id,calendar.id)}>{syncingCalendar==="apple:"+calendar.id?"Syncing…":"Sync now"}</button></div></div>)}</div>}</div>)}</section>}
         <footer className="page-footer"><span>Built for people working across time.</span><span>{appInfo?appInfo.name+" "+appInfo.version:"Chronos · local-first"}</span></footer>
       </div>
     </section>

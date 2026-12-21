@@ -30,3 +30,12 @@ Microsoft Graph v1.0 calendarView delta is scoped to a calendar and fixed start/
 - Apple Calendar on macOS and iCloud CalDAV are distinct integrations.
 - Support claims must be based on tested auth and sync behavior.
 - Sync cursors are scoped to provider account, calendar, and query shape.
+
+
+## Apple EventKit on macOS
+
+Apple Calendar is a local provider, not an OAuth account. The macOS adapter uses EventKit's full calendar access, exposes only read-only operations, and maps events into the same normalized domain model as remote providers. It is compiled only for macOS; Windows and Linux retain explicit unsupported command responses and do not link EventKit.
+
+EventKit does not provide a durable delta cursor through this adapter. Chronos therefore fetches a bounded snapshot (one year back through two years forward) and replaces the local event cache transactionally. The UI refreshes selected Apple calendars when the app regains focus and every five minutes while running. EventKit's store-changed notification is not currently exposed by the Rust binding; this polling/focus refresh is the documented fallback, not an instantaneous push notification.
+
+The app bundle declares the macOS calendar usage descriptions and calendar entitlement. Permission revocation is surfaced as an actionable error directing the user to System Settings. Disconnecting removes only Chronos' local cached account/calendar/event data; it never deletes items from macOS Calendar.

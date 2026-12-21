@@ -5,6 +5,7 @@ mod google_oauth;
 mod google_calendar;
 mod microsoft_oauth;
 mod microsoft_calendar;
+mod apple_eventkit;
 mod storage;
 mod vault;
 mod security;
@@ -102,6 +103,12 @@ pub fn run() {
             commands::list_microsoft_calendars,
             commands::set_microsoft_calendar_selected,
             commands::sync_microsoft_calendar,
+            commands::connect_apple_account,
+            commands::list_apple_accounts,
+            commands::list_apple_calendars,
+            commands::set_apple_calendar_selected,
+            commands::sync_apple_calendar,
+            commands::disconnect_apple_account,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Chronos");
