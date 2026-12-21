@@ -97,3 +97,18 @@ h2 { margin: 0; font-size: 15px; font-weight: 620; letter-spacing: -.2px; }
 .city-result-name small { color: #788aa1; font-size: 10px; }
 .no-results { padding: 25px 10px; color: #8291a5; font-size: 11px; text-align: center; }
 .modal-note { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); color: #687a91; font-size: 10px; }
+
+.clock-tools { display:flex; align-items:center; gap:18px; }
+.format-picker { display:flex; align-items:center; gap:7px; color:#718198; font-size:9px; letter-spacing:1px; font-weight:700; }
+.format-picker select { border:1px solid var(--line); border-radius:7px; padding:6px 8px; color:#cbd8e8; background:#111c2a; font:inherit; font-size:10px; letter-spacing:0; }
+.label-edit { display:inline-flex; align-items:center; gap:6px; border:0; cursor:pointer; }
+.clock-controls { display:flex; align-items:center; gap:2px; }
+.remove-clock:disabled { opacity:.22; cursor:not-allowed; }
+.comparison-card { margin-top:18px; padding:16px 18px 13px; border:1px solid var(--line); border-radius:12px; background:rgba(20,31,46,.65); }
+.comparison-title { display:flex; align-items:center; gap:12px; }
+.comparison-title .next-copy { flex:1; }
+.shift-value { color:#b9d2f5; font-size:12px; font-variant-numeric:tabular-nums; }
+.comparison-card input[type=range] { width:100%; margin:18px 0 5px; accent-color:#a9caff; cursor:pointer; }
+.range-labels { display:flex; justify-content:space-between; align-items:center; color:#718198; font-size:9px; }
+.range-labels button { border:0; background:transparent; color:#9bbdf0; font:inherit; cursor:pointer; }
+@media (max-width:760px) { .clock-tools { gap:8px; } .count-label { display:none; } }
