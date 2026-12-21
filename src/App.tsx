@@ -41,6 +41,12 @@ export default function App() {
   const [googleCalendars,setGoogleCalendars]=useState<Record<string,CalendarSummary[]>>({});
   const [expandedGoogleAccount,setExpandedGoogleAccount]=useState<string|null>(null);
   const [syncingCalendar,setSyncingCalendar]=useState<string|null>(null);
+  const [microsoftAccounts,setMicrosoftAccounts]=useState<ProviderAccount[]>([]);
+  const [microsoftConnecting,setMicrosoftConnecting]=useState(false);
+  const [microsoftClientId,setMicrosoftClientId]=useState("");
+  const [microsoftBusy,setMicrosoftBusy]=useState(false);
+  const [microsoftCalendars,setMicrosoftCalendars]=useState<Record<string,CalendarSummary[]>>({});
+  const [expandedMicrosoftAccount,setExpandedMicrosoftAccount]=useState<string|null>(null);
   async function loadClocks(){setWorldClocks(await invoke<WorldClock[]>("list_world_clocks"));}
   async function refresh(){await loadClocks();}
   useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),15000);return()=>window.clearInterval(timer);},[]);
@@ -50,6 +56,7 @@ export default function App() {
     invoke<string>("clock_hour_format").then(setHourFormat).catch(()=>undefined);
     loadClocks().catch((reason:unknown)=>setError(String(reason)));
     invoke<ProviderAccount[]>("list_google_accounts").then(setGoogleAccounts).catch(()=>setGoogleAccounts([]));
+    invoke<ProviderAccount[]>("list_microsoft_accounts").then(setMicrosoftAccounts).catch(()=>setMicrosoftAccounts([]));
   },[]);
   const shiftedNow=useMemo(()=>new Date(now.getTime()+timeShift*3600000),[now,timeShift]);
   const filteredCities=useMemo(()=>{
@@ -104,6 +111,32 @@ export default function App() {
     catch(reason){setError(String(reason));}
     finally{setGoogleBusy(false);}
   }
+  async function disconnectMicrosoft(accountId:string){
+    if(!window.confirm("Disconnect this Microsoft account and remove its locally cached calendars and events?"))return;
+    try{await invoke("disconnect_microsoft_account",{accountId});setMicrosoftAccounts(current=>current.filter(item=>item.id!==accountId));setMicrosoftCalendars(current=>{const next={...current};delete next[accountId];return next;});if(expandedMicrosoftAccount===accountId)setExpandedMicrosoftAccount(null);}
+    catch(reason){setError(String(reason));}
+  }
+  async function loadMicrosoftCalendars(accountId:string){
+    setError("");
+    try{const calendars=await invoke<CalendarSummary[]>("list_microsoft_calendars",{accountId});setMicrosoftCalendars(current=>({...current,[accountId]:calendars}));setExpandedMicrosoftAccount(accountId);}
+    catch(reason){setError(String(reason));}
+  }
+  async function selectMicrosoftCalendar(accountId:string,calendarId:string,selected:boolean){
+    try{await invoke("set_microsoft_calendar_selected",{accountId,calendarId,selected});setMicrosoftCalendars(current=>({...current,[accountId]:(current[accountId]||[]).map(item=>item.id===calendarId?{...item,isSelected:selected}:item)}));}
+    catch(reason){setError(String(reason));}
+  }
+  async function syncMicrosoftCalendar(accountId:string,calendarId:string){
+    setSyncingCalendar("microsoft:"+calendarId);setError("");
+    try{await invoke("sync_microsoft_calendar",{accountId,calendarId});await loadMicrosoftCalendars(accountId);}
+    catch(reason){setError(String(reason));}
+    finally{setSyncingCalendar(null);}
+  }
+  async function connectMicrosoft(){
+    setMicrosoftBusy(true);setError("");
+    try{const account=await invoke<ProviderAccount>("connect_microsoft_account",{clientId:microsoftClientId.trim()});setMicrosoftAccounts(current=>[...current.filter(item=>item.id!==account.id),account]);setMicrosoftConnecting(false);setMicrosoftClientId("");}
+    catch(reason){setError(String(reason));}
+    finally{setMicrosoftBusy(false);}
+  }
   async function changeHourFormat(value:string){
     setHourFormat(value);
     try{await invoke("set_clock_hour_format",{format:value});}catch(reason){setError(String(reason));}
@@ -124,8 +157,9 @@ export default function App() {
           <div className="city-name">{clock.cityLabel}</div><div className="city-time">{formatTime(clock.timezoneId,shiftedNow,hourFormat)}</div><div className="city-date">{formatDate(clock.timezoneId,shiftedNow)}</div><div className="clock-card-bottom"><span className="offset-label">{formatOffset(clock.timezoneId,shiftedNow)}</span><span>{clock.timezoneId}</span></div>
         </article>)}</section>:<section className="empty-clocks"><div className="empty-icon"><MapPin size={22}/></div><strong>No locations pinned yet</strong><span>Add cities to compare local times around the world.</span><button className="text-button" onClick={()=>setIsAdding(true)}>Add your first location <ArrowUpRight size={15}/></button></section>}
         <section className="comparison-card"><div className="comparison-title"><div className="next-icon"><SlidersHorizontal size={18}/></div><div className="next-copy"><strong>Time comparison</strong><span>Move the timeline to compare another moment across every pinned city.</span></div><strong className="shift-value">{timeShift===0?"Now":timeShift>0?"+"+timeShift+"h":timeShift+"h"}</strong></div><input aria-label="Time comparison offset" type="range" min="-12" max="12" step="1" value={timeShift} onChange={e=>setTimeShift(Number(e.target.value))}/><div className="range-labels"><span>12 hours earlier</span><button onClick={()=>setTimeShift(0)}>Reset to now</button><span>12 hours later</span></div></section>
-        <section className="next-step-card"><div className="next-icon"><CalendarDays size={19}/></div><div className="next-copy"><strong>Bring your calendar into Chronos</strong><span>Connect Google Calendar with read-only access. Microsoft and Apple integrations are coming next.</span></div><button className="text-button" onClick={()=>{setError("");setGoogleConnecting(true);}}>Connect Google <ArrowUpRight size={15}/></button></section>
+        <section className="next-step-card"><div className="next-icon"><CalendarDays size={19}/></div><div className="next-copy"><strong>Bring your calendar into Chronos</strong><span>Connect Google or Microsoft calendars with read-only access. Accounts and sync state stay on this device.</span></div><div className="calendar-connect-actions"><button className="text-button" onClick={()=>{setError("");setGoogleConnecting(true);}}>Connect Google <ArrowUpRight size={15}/></button><button className="text-button" onClick={()=>{setError("");setMicrosoftConnecting(true);}}>Connect Microsoft <ArrowUpRight size={15}/></button></div></section>
         {googleAccounts.length>0&&<section className="connected-accounts"><div className="connected-heading">CONNECTED GOOGLE ACCOUNTS</div>{googleAccounts.map(account=><div className="google-account-block" key={account.id}><div className="connected-account"><span className="connected-dot"/><div><strong>{account.displayName}</strong><small>Google Calendar · {account.status}</small></div><div className="google-account-actions"><button className="text-button" onClick={()=>expandedGoogleAccount===account.id?setExpandedGoogleAccount(null):loadGoogleCalendars(account.id)}>{expandedGoogleAccount===account.id?"Hide calendars":"Manage calendars"}</button><button className="text-button disconnect-google" onClick={()=>disconnectGoogle(account.id)}>Disconnect</button></div></div>{expandedGoogleAccount===account.id&&<div className="google-calendar-list">{(googleCalendars[account.id]||[]).map(calendar=><div className="google-calendar-row" key={calendar.id}><label><input type="checkbox" checked={calendar.isSelected} onChange={event=>selectGoogleCalendar(account.id,calendar.id,event.target.checked)}/><span className="google-calendar-name">{calendar.name}{calendar.isPrimary&&<small>Primary</small>}</span></label><div className="google-calendar-actions"><span>{calendar.syncStatus==="synced"?"Synced":calendar.syncStatus}</span><button className="text-button" disabled={!calendar.isSelected||syncingCalendar===calendar.id} onClick={()=>syncGoogleCalendar(account.id,calendar.id)}>{syncingCalendar===calendar.id?"Syncing…":"Sync now"}</button></div></div>)}</div>}</div>)}</section>}
+        {microsoftAccounts.length>0&&<section className="connected-accounts"><div className="connected-heading">CONNECTED MICROSOFT ACCOUNTS</div>{microsoftAccounts.map(account=><div className="google-account-block" key={account.id}><div className="connected-account"><span className="connected-dot"/><div><strong>{account.displayName}</strong><small>Microsoft Outlook · {account.status}</small></div><div className="google-account-actions"><button className="text-button" onClick={()=>expandedMicrosoftAccount===account.id?setExpandedMicrosoftAccount(null):loadMicrosoftCalendars(account.id)}>{expandedMicrosoftAccount===account.id?"Hide calendars":"Manage calendars"}</button><button className="text-button disconnect-google" onClick={()=>disconnectMicrosoft(account.id)}>Disconnect</button></div></div>{expandedMicrosoftAccount===account.id&&<div className="google-calendar-list">{(microsoftCalendars[account.id]||[]).map(calendar=><div className="google-calendar-row" key={calendar.id}><label><input type="checkbox" checked={calendar.isSelected} onChange={event=>selectMicrosoftCalendar(account.id,calendar.id,event.target.checked)}/><span className="google-calendar-name">{calendar.name}{calendar.isPrimary&&<small>Default</small>}</span></label><div className="google-calendar-actions"><span>{calendar.syncStatus==="synced"?"Synced":calendar.syncStatus}</span><button className="text-button" disabled={!calendar.isSelected||syncingCalendar==="microsoft:"+calendar.id} onClick={()=>syncMicrosoftCalendar(account.id,calendar.id)}>{syncingCalendar==="microsoft:"+calendar.id?"Syncing…":"Sync now"}</button></div></div>)}</div>}</div>)}</section>}
         <footer className="page-footer"><span>Built for people working across time.</span><span>{appInfo?appInfo.name+" "+appInfo.version:"Chronos · local-first"}</span></footer>
       </div>
     </section>
@@ -137,6 +171,15 @@ export default function App() {
       <div className="google-help">Create an OAuth client in Google Cloud Console with application type <strong>Desktop app</strong>. Enable the Google Calendar API. Chronos uses a local loopback redirect and PKCE; no client secret is required.</div>
       <div className="google-permission"> <strong>Permissions requested</strong><span>View your calendars and events only. Chronos cannot create, edit or delete Google events.</span></div>
       <button className="primary-button google-connect-button" disabled={googleBusy||!googleClientId.trim()} onClick={connectGoogle}>{googleBusy?"Waiting for Google sign-in…":"Continue with Google"} <ArrowUpRight size={15}/></button>
+    </section></div>}
+
+    {microsoftConnecting&&<div className="modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!microsoftBusy)setMicrosoftConnecting(false);}}><section className="city-modal google-modal" role="dialog" aria-modal="true" aria-labelledby="microsoft-connect-title">
+      <div className="modal-heading"><div><div className="eyebrow">MICROSOFT OUTLOOK</div><h2 id="microsoft-connect-title">Connect your account</h2></div><button className="icon-button" aria-label="Close" disabled={microsoftBusy} onClick={()=>setMicrosoftConnecting(false)}><X size={17}/></button></div>
+      <p className="google-intro">Use a Microsoft Entra app registration configured as a public client. Chronos opens Microsoft sign-in in your browser and returns through a local PKCE callback.</p>
+      <label className="google-client-label">Application (client) ID<input value={microsoftClientId} onChange={event=>setMicrosoftClientId(event.target.value)} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autoComplete="off" spellCheck={false}/></label>
+      <div className="google-help">In Microsoft Entra admin center, register a desktop/public-client application, enable public client flows, and add delegated Microsoft Graph permissions: Calendars.Read, User.Read and offline_access. No client secret is required.</div>
+      <div className="google-permission"><strong>Permissions requested</strong><span>Read your calendars and events only. Chronos cannot create, edit or delete Outlook events.</span></div>
+      <button className="primary-button google-connect-button" disabled={microsoftBusy||!microsoftClientId.trim()} onClick={connectMicrosoft}>{microsoftBusy?"Waiting for Microsoft sign-in…":"Continue with Microsoft"} <ArrowUpRight size={15}/></button>
     </section></div>}
 
     {isAdding&&<div className="modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setIsAdding(false);}}><section className="city-modal" role="dialog" aria-modal="true" aria-labelledby="add-city-title">
