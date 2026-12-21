@@ -5,6 +5,7 @@ import { CalendarDays, Clock3, Globe2, Bell, Settings2, Plus, ArrowUpRight, Comm
 type AppInfo = { name: string; version: string; platform: string };
 type WorldClock = { id: number; timezoneId: string; cityLabel: string; customLabel: string | null; sortOrder: number };
 type CityOption = { city: string; timezone: string; region: string };
+type ProviderAccount = { id:string; provider:string; displayName:string; status:string; lastSyncedAt:string|null };
 const cityOptions: CityOption[] = [
   {city:"Bengaluru",timezone:"Asia/Kolkata",region:"India"},{city:"Mumbai",timezone:"Asia/Kolkata",region:"India"},{city:"Delhi",timezone:"Asia/Kolkata",region:"India"},
   {city:"Singapore",timezone:"Asia/Singapore",region:"Asia"},{city:"Tokyo",timezone:"Asia/Tokyo",region:"Asia"},{city:"Seoul",timezone:"Asia/Seoul",region:"Asia"},{city:"Dubai",timezone:"Asia/Dubai",region:"Middle East"},
@@ -32,6 +33,10 @@ export default function App() {
   const [error,setError]=useState("");
   const [hourFormat,setHourFormat]=useState("24");
   const [timeShift,setTimeShift]=useState(0);
+  const [googleAccounts,setGoogleAccounts]=useState<ProviderAccount[]>([]);
+  const [googleConnecting,setGoogleConnecting]=useState(false);
+  const [googleClientId,setGoogleClientId]=useState("");
+  const [googleBusy,setGoogleBusy]=useState(false);
   async function loadClocks(){setWorldClocks(await invoke<WorldClock[]>("list_world_clocks"));}
   async function refresh(){await loadClocks();}
   useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),15000);return()=>window.clearInterval(timer);},[]);
@@ -40,6 +45,7 @@ export default function App() {
     invoke<string[]>("timezone_catalog").then(setTimezones).catch(()=>setTimezones([]));
     invoke<string>("clock_hour_format").then(setHourFormat).catch(()=>undefined);
     loadClocks().catch((reason:unknown)=>setError(String(reason)));
+    invoke<ProviderAccount[]>("list_google_accounts").then(setGoogleAccounts).catch(()=>setGoogleAccounts([]));
   },[]);
   const shiftedNow=useMemo(()=>new Date(now.getTime()+timeShift*3600000),[now,timeShift]);
   const filteredCities=useMemo(()=>{
@@ -68,6 +74,12 @@ export default function App() {
     try{await invoke("reorder_world_clocks",{ids:next.map(clock=>clock.id)});await refresh();}
     catch(reason){setError(String(reason));await refresh();}
   }
+  async function connectGoogle(){
+    setGoogleBusy(true);setError("");
+    try{const account=await invoke<ProviderAccount>("connect_google_account",{clientId:googleClientId.trim()});setGoogleAccounts(current=>[...current.filter(item=>item.id!==account.id),account]);setGoogleConnecting(false);setGoogleClientId("");}
+    catch(reason){setError(String(reason));}
+    finally{setGoogleBusy(false);}
+  }
   async function changeHourFormat(value:string){
     setHourFormat(value);
     try{await invoke("set_clock_hour_format",{format:value});}catch(reason){setError(String(reason));}
@@ -88,10 +100,21 @@ export default function App() {
           <div className="city-name">{clock.cityLabel}</div><div className="city-time">{formatTime(clock.timezoneId,shiftedNow,hourFormat)}</div><div className="city-date">{formatDate(clock.timezoneId,shiftedNow)}</div><div className="clock-card-bottom"><span className="offset-label">{formatOffset(clock.timezoneId,shiftedNow)}</span><span>{clock.timezoneId}</span></div>
         </article>)}</section>:<section className="empty-clocks"><div className="empty-icon"><MapPin size={22}/></div><strong>No locations pinned yet</strong><span>Add cities to compare local times around the world.</span><button className="text-button" onClick={()=>setIsAdding(true)}>Add your first location <ArrowUpRight size={15}/></button></section>}
         <section className="comparison-card"><div className="comparison-title"><div className="next-icon"><SlidersHorizontal size={18}/></div><div className="next-copy"><strong>Time comparison</strong><span>Move the timeline to compare another moment across every pinned city.</span></div><strong className="shift-value">{timeShift===0?"Now":timeShift>0?"+"+timeShift+"h":timeShift+"h"}</strong></div><input aria-label="Time comparison offset" type="range" min="-12" max="12" step="1" value={timeShift} onChange={e=>setTimeShift(Number(e.target.value))}/><div className="range-labels"><span>12 hours earlier</span><button onClick={()=>setTimeShift(0)}>Reset to now</button><span>12 hours later</span></div></section>
-        <section className="next-step-card"><div className="next-icon"><CalendarDays size={19}/></div><div className="next-copy"><strong>Your calendar, one glance away</strong><span>Connect Google, Microsoft or Apple Calendar to bring your meetings into Chronos.</span></div><button className="text-button" disabled>Connect calendar <ArrowUpRight size={15}/></button></section>
+        <section className="next-step-card"><div className="next-icon"><CalendarDays size={19}/></div><div className="next-copy"><strong>Bring your calendar into Chronos</strong><span>Connect Google Calendar with read-only access. Microsoft and Apple integrations are coming next.</span></div><button className="text-button" onClick={()=>{setError("");setGoogleConnecting(true);}}>Connect Google <ArrowUpRight size={15}/></button></section>
+        {googleAccounts.length>0&&<section className="connected-accounts"><div className="connected-heading">CONNECTED GOOGLE ACCOUNTS</div>{googleAccounts.map(account=><div className="connected-account" key={account.id}><span className="connected-dot"/><div><strong>{account.displayName}</strong><small>Google Calendar · {account.status}</small></div></div>)}</section>}
         <footer className="page-footer"><span>Built for people working across time.</span><span>{appInfo?appInfo.name+" "+appInfo.version:"Chronos · local-first"}</span></footer>
       </div>
     </section>
+
+    {googleConnecting&&<div className="modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget&&!googleBusy)setGoogleConnecting(false);}}><section className="city-modal google-modal" role="dialog" aria-modal="true" aria-labelledby="google-connect-title">
+      <div className="modal-heading"><div><div className="eyebrow">GOOGLE CALENDAR</div><h2 id="google-connect-title">Connect your account</h2></div><button className="icon-button" aria-label="Close" disabled={googleBusy} onClick={()=>setGoogleConnecting(false)}><X size={17}/></button></div>
+      <p className="google-intro">Use your Google OAuth desktop client ID. Chronos opens Google sign-in in your browser and returns securely to the app.</p>
+      <label className="google-client-label">OAuth client ID<input value={googleClientId} onChange={event=>setGoogleClientId(event.target.value)} placeholder="123...apps.googleusercontent.com" autoComplete="off" spellCheck={false}/></label>
+      <div className="google-help">Create an OAuth client in Google Cloud Console with application type <strong>Desktop app</strong>. Enable the Google Calendar API. Chronos uses a local loopback redirect and PKCE; no client secret is required.</div>
+      <div className="google-permission"> <strong>Permissions requested</strong><span>View your calendars and events only. Chronos cannot create, edit or delete Google events.</span></div>
+      <button className="primary-button google-connect-button" disabled={googleBusy||!googleClientId.trim()} onClick={connectGoogle}>{googleBusy?"Waiting for Google sign-in…":"Continue with Google"} <ArrowUpRight size={15}/></button>
+    </section></div>}
+
     {isAdding&&<div className="modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setIsAdding(false);}}><section className="city-modal" role="dialog" aria-modal="true" aria-labelledby="add-city-title">
       <div className="modal-heading"><div><div className="eyebrow">WORLD CLOCKS</div><h2 id="add-city-title">Add a location</h2></div><button className="icon-button" aria-label="Close" onClick={()=>setIsAdding(false)}><X size={17}/></button></div>
       <label className="search-field"><Search size={16}/><input autoFocus value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search city or IANA timezone…"/></label>

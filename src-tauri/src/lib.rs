@@ -1,6 +1,7 @@
 mod commands;
 mod domain;
 mod providers;
+mod google_oauth;
 mod storage;
 mod vault;
 mod security;
@@ -26,6 +27,7 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
+        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -84,6 +86,8 @@ pub fn run() {
             commands::timezone_catalog,
             commands::store_credential,
             commands::delete_credential,
+            commands::connect_google_account,
+            commands::list_google_accounts,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Chronos");

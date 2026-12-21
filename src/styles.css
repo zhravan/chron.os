@@ -112,3 +112,23 @@ h2 { margin: 0; font-size: 15px; font-weight: 620; letter-spacing: -.2px; }
 .range-labels { display:flex; justify-content:space-between; align-items:center; color:#718198; font-size:9px; }
 .range-labels button { border:0; background:transparent; color:#9bbdf0; font:inherit; cursor:pointer; }
 @media (max-width:760px) { .clock-tools { gap:8px; } .count-label { display:none; } }
+
+
+/* Google Calendar connection */
+.connected-accounts{margin-top:14px;padding:18px 20px;border:1px solid var(--line,#e8edf3);border-radius:16px;background:var(--surface,#fff)}
+.connected-heading{font-size:10px;letter-spacing:.12em;font-weight:700;color:var(--muted,#778397);margin-bottom:12px}
+.connected-account{display:flex;align-items:center;gap:12px;padding:9px 0}
+.connected-account+.connected-account{border-top:1px solid var(--line,#edf0f4)}
+.connected-account>div{display:flex;flex-direction:column;gap:3px}
+.connected-account strong{font-size:13px;font-weight:650}
+.connected-account small{font-size:11px;color:var(--muted,#778397)}
+.connected-dot{width:8px;height:8px;border-radius:50%;background:#34a879;flex:none}
+.google-modal{max-width:520px}
+.google-intro{font-size:13px;line-height:1.6;color:var(--muted,#687589);margin:0 0 20px}
+.google-client-label{display:flex;flex-direction:column;gap:8px;font-size:12px;font-weight:650;color:var(--text,#202a38)}
+.google-client-label input{width:100%;box-sizing:border-box;border:1px solid var(--line,#dfe5ed);border-radius:10px;padding:12px 13px;font:inherit;font-size:13px;outline:none}
+.google-client-label input:focus{border-color:var(--accent,#5598e8);box-shadow:0 0 0 3px rgba(85,152,232,.12)}
+.google-help{margin-top:12px;padding:12px 14px;background:var(--subtle,#f6f8fb);border-radius:10px;font-size:11px;line-height:1.6;color:var(--muted,#687589)}
+.google-permission{display:flex;flex-direction:column;gap:5px;margin-top:14px;padding:12px 14px;border:1px solid var(--line,#e8edf3);border-radius:10px;font-size:11px;line-height:1.5}
+.google-permission span{color:var(--muted,#687589)}
+.google-connect-button{margin-top:18px;width:100%;justify-content:center}
