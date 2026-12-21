@@ -1,0 +1,91 @@
+name: Release
+
+run-name: Release ${{ github.ref_name }}
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    name: Build ${{ matrix.platform }} release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            bundles: appimage,deb
+          - platform: windows-latest
+            bundles: msi,nsis
+          - platform: macos-latest
+            bundles: dmg
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential curl wget file libssl-dev libayatana-appindicator3-dev librsvg2-dev libwebkit2gtk-4.1-dev
+
+      - name: Verify release tag and application versions
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const tag = process.env.RELEASE_TAG;
+          if (!/^v\\d+\\.\\d+\\.\\d+$/.test(tag)) {
+            throw new Error(`Invalid release tag "${tag}". Use vMAJOR.MINOR.PATCH (for example v0.1.0).`);
+          }
+          const tagVersion = tag.slice(1);
+          const packageVersion = require('./package.json').version;
+          const tauriVersion = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8')).version;
+          const cargo = fs.readFileSync('src-tauri/Cargo.toml', 'utf8');
+          const cargoVersion = cargo.match(/^version\\s*=\\s*"([^"]+)"/m)?.[1];
+          const versions = { 'package.json': packageVersion, 'tauri.conf.json': tauriVersion, 'Cargo.toml': cargoVersion };
+          for (const [file, version] of Object.entries(versions)) {
+            if (version !== tagVersion) {
+              throw new Error(`Release tag ${tag} does not match ${file} version ${version ?? '(missing)'}.`);
+            }
+          }
+          console.log(`Publishing Chronos ${tagVersion}`);
+          NODE
+
+      - name: Install frontend dependencies
+        run: npm install
+
+      - name: Build and publish Tauri bundles
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Chronos ${{ github.ref_name }}
+          releaseBody: |
+            Chronos ${{ github.ref_name }}
+
+            Desktop installers are attached for Linux, Windows, and macOS.
+            See the repository changelog and commit history for changes in this release.
+          releaseDraft: false
+          prerelease: false
+          args: --bundles ${{ matrix.bundles }}
