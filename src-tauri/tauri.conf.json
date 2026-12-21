@@ -31,6 +31,11 @@
     "icon": [],
     "category": "Utility",
     "shortDescription": "World clocks, calendars, and meeting reminders",
-    "longDescription": "A local-first, open-source desktop companion for world clocks, calendars, and meeting reminders."
+    "longDescription": "A local-first, open-source desktop companion for world clocks, calendars, and meeting reminders.",
+    "macOS": {
+      "minimumSystemVersion": "13.0",
+      "infoPlist": "Info.plist",
+      "entitlements": "entitlements.plist"
+    }
   }
 }
