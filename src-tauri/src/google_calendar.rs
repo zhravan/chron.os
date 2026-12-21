@@ -44,7 +44,6 @@ struct GoogleEvent {
     summary: Option<String>,
     description: Option<String>,
     location: Option<String>,
-    html_link: Option<String>,
     hangout_link: Option<String>,
     start: Option<EventDateTime>,
     end: Option<EventDateTime>,
@@ -63,6 +62,7 @@ struct EventDateTime { date_time: Option<String>, date: Option<String>, time_zon
 #[serde(rename_all = "camelCase")]
 struct GoogleAttendee { #[serde(rename = "self")] self_: Option<bool>, organizer: Option<bool>, response_status: Option<String> }
 #[derive(Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
 struct ConferenceData { entry_points: Option<Vec<ConferenceEntryPoint>> }
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -113,7 +113,7 @@ impl GoogleCalendarApi {
                 .bearer_auth(access_token)
                 .query(&[("maxResults", "2500"), ("showDeleted", "true"), ("singleEvents", "false")]);
             if let Some(cursor) = cursor { request = request.query(&[("syncToken", cursor)]); }
-            if let Some(token) = &page_token { request = request.query(&[("pageToken", token)]); }
+            if let Some(token) = &page_token { request = request.query(&[("pageToken", token.as_str())]); }
             let response = request.send().await.map_err(|_| ProviderError::NetworkUnavailable)?;
             let page = decode_response::<EventsResponse>(response).await?;
             for item in page.items.unwrap_or_default() {
@@ -206,7 +206,7 @@ fn map_event(account_id: &str, calendar_id: &str, item: GoogleEvent) -> Result<O
         });
     let meeting_url = item.hangout_link.or_else(|| item.conference_data.and_then(|data| data.entry_points
         .unwrap_or_default().into_iter().find(|entry| entry.entry_point_type.as_deref() == Some("video"))
-        .and_then(|entry| entry.uri))).or(item.html_link);
+        .and_then(|entry| entry.uri)));
     let updated = item.updated.as_deref().and_then(|value| DateTime::parse_from_rfc3339(value).ok()).map(|value| value.with_timezone(&Utc));
     Ok(Some(CalendarEvent {
         identity: event_identity(account_id, calendar_id, &item),
@@ -230,7 +230,7 @@ mod tests {
     fn recurring_occurrences_keep_original_start_identity() {
         let event = GoogleEvent {
             id: "instance-id".into(), status: Some("cancelled".into()), summary: None, description: None,
-            location: None, html_link: None, hangout_link: None, start: None, end: None,
+            location: None, hangout_link: None, start: None, end: None,
             original_start_time: Some(EventDateTime { date_time: Some("2026-12-21T10:00:00+05:30".into()), date: None, time_zone: Some("Asia/Kolkata".into()) }),
             recurring_event_id: Some("series-id".into()), updated: None, etag: None, attendees: None, conference_data: None,
         };
