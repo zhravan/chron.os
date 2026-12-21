@@ -76,6 +76,11 @@ pub fn run() {
             commands::list_world_clocks,
             commands::add_world_clock,
             commands::delete_world_clock,
+            commands::update_world_clock,
+            commands::reorder_world_clocks,
+            commands::clock_hour_format,
+            commands::set_clock_hour_format,
+            commands::timezone_catalog,
             commands::store_credential,
             commands::delete_credential,
         ])
