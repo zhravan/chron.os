@@ -2,7 +2,7 @@ use chrono::{Local, SecondsFormat};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use crate::storage::{Database, WorldClock};
+use crate::storage::{Database, ProviderAccountSummary, WorldClock};
 use crate::vault::CredentialVault;
 
 #[derive(Serialize)]
@@ -157,4 +157,43 @@ pub fn delete_credential(
     vault.delete(&credential_ref)?;
     database.delete_credential_reference(&provider, &account_id)?;
     Ok(())
+}
+
+ 
+#[tauri::command]
+pub fn connect_google_account(
+    client_id: String,
+    app: AppHandle,
+    database: State<'_, Database>,
+    vault: State<'_, crate::vault::OsCredentialVault>,
+) -> Result<ProviderAccountSummary, String> {
+    let (identity, token_bundle) = crate::google_oauth::authorize(&app, &client_id)?;
+
+    // A Google OAuth client ID is a public application identifier, not a secret.
+    database.set_app_preference("google_oauth_client_id", client_id.trim())?;
+
+    let account_id = database.upsert_provider_account("google", &identity.subject, &identity.display_name)?;
+    let credential_ref = crate::vault::OsCredentialVault::new_reference();
+    vault.store(&credential_ref, &token_bundle)?;
+
+    let previous_ref = database.credential_reference("google", &account_id)?;
+    if let Err(error) = database.save_credential_reference("google", &account_id, &credential_ref) {
+        let _ = vault.delete(&credential_ref);
+        return Err(error);
+    }
+    if let Some(previous_ref) = previous_ref {
+        let _ = vault.delete(&previous_ref);
+    }
+
+    database.list_provider_accounts("google")?
+        .into_iter()
+        .find(|account| account.id == account_id)
+        .ok_or_else(|| "Google account connected but could not be loaded".to_string())
+}
+
+#[tauri::command]
+pub fn list_google_accounts(
+    database: State<'_, Database>,
+) -> Result<Vec<ProviderAccountSummary>, String> {
+    database.list_provider_accounts("google")
 }
