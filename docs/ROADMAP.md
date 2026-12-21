@@ -9,7 +9,7 @@ PRD, architecture, domain glossary, event model, UX flows and ADRs. Exit: high-r
 Tauri/React/Rust workspace and minimal app metadata bridge are scaffolded. Local SQLite initialization and the first world-clock migration are implemented. Remaining: app lifecycle, single-instance behavior, tray, secure credential-store abstraction, and platform capability diagnostics. Exit: launch, tray, open/close, restart and persistence work on macOS, Windows and Linux.
 
 ## M2 — World clock
-Timezone search, pinned cities, labels, reorder, 12/24-hour settings, comparison and time scroller. Exit: fully offline and DST-tested.
+Implemented in the offline world-clock feature branch: bundled IANA timezone catalog, pinned cities (including multiple cities sharing one timezone), custom labels, reorder, persisted 12/24-hour setting, comparison slider, and DST/date-line transition tests. Remaining: verify packaged desktop runtime and visual behavior on each supported OS.
 
 ## M3 — Calendar core + Google
 Provider interface, account/calendar/event schema, Google desktop OAuth, initial and incremental sync, token refresh/revocation, normalization and sync diagnostics. Exit: idempotent sync, restart recovery and cursor invalidation handling.
