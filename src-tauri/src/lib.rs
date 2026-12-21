@@ -2,6 +2,7 @@ mod commands;
 mod domain;
 mod providers;
 mod google_oauth;
+mod google_calendar;
 mod storage;
 mod vault;
 mod security;
