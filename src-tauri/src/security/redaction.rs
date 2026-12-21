@@ -3,7 +3,7 @@ pub fn redact_sensitive_text(input: &str) -> String {
     let mut output = input.to_string();
     redact_marker(&mut output, "authorization:", true);
     for marker in ["access_token=", "refresh_token=", "client_secret=", "id_token=",
-        "access_token:", "refresh_token:", "client_secret:", "id_token="] {
+        "access_token:", "refresh_token:", "client_secret:", "id_token:"] {
         redact_marker(&mut output, marker, false);
     }
     for key in ["access_token", "refresh_token", "client_secret", "id_token"] {
@@ -92,11 +92,8 @@ mod tests {
 
     #[test]
     fn masks_json_credentials_with_spacing_and_escaped_quotes() {
-        let value = redact_sensitive_text(r#"{"access_token" : "access\"-secret","refresh_token": "refresh-secret","client_secret":"client-secret","id_token":"id-secret"}"#);
-        for secret in ["access\\"-secret", "refresh-secret", "client-secret", "id-secret"] {
-            assert!(!value.contains(secret), "leaked {secret}: {value}");
-        }
-        assert!(value.contains(r#""access_token" : "[REDACTED]""#));
+        let value = redact_sensitive_text(r#"{"access_token" : "access\\"-secret","refresh_token": "refresh-secret","client_secret":"client-secret","id_token":"id-secret"}"#);
+        assert_eq!(value, r#"{"access_token" : "[REDACTED]","refresh_token": "[REDACTED]","client_secret":"[REDACTED]","id_token":"[REDACTED]"}"#);
     }
 
     #[test]
