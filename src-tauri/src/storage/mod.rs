@@ -66,11 +66,11 @@ fn migrate(connection: &mut Connection) -> Result<(), Box<dyn std::error::Error>
     // Each migration and its user_version update commit together. If a migration
     // fails, SQLite rolls back the DDL and leaves the previous version intact.
     let migrations = [
-        (1, include_str!("../../migrations/001_initial.sql")),
-        (2, include_str!("../../migrations/002_credentials.sql")),
-        (3, include_str!("../../migrations/003_world_clock.sql")),
-        (4, include_str!("../../migrations/004_calendar_core.sql")),
-        (5, include_str!("../../migrations/005_app_preferences.sql")),
+        (1_i64, include_str!("../../migrations/001_initial.sql")),
+        (2_i64, include_str!("../../migrations/002_credentials.sql")),
+        (3_i64, include_str!("../../migrations/003_world_clock.sql")),
+        (4_i64, include_str!("../../migrations/004_calendar_core.sql")),
+        (5_i64, include_str!("../../migrations/005_app_preferences.sql")),
     ];
 
     for (target_version, sql) in migrations {
@@ -618,6 +618,25 @@ mod tests {
         assert!(super::migrate(&mut connection).is_err());
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
         assert_eq!(version, super::CURRENT_SCHEMA_VERSION + 1);
+    }
+
+    #[test]
+    fn failed_migration_rolls_back_schema_changes_and_version() {
+        let mut connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch(include_str!("../../migrations/001_initial.sql")).unwrap();
+        connection.pragma_update(None, "user_version", 2).unwrap();
+        // Force migration 003 to fail before it can replace the world_clocks table.
+        connection.execute_batch("CREATE TABLE world_clocks_v3 (conflict INTEGER);").unwrap();
+
+        assert!(super::migrate(&mut connection).is_err());
+
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 2);
+        let original_table_exists: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'world_clocks'",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(original_table_exists, 1);
     }
 
     #[test]
