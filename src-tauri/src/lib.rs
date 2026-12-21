@@ -89,6 +89,7 @@ pub fn run() {
             commands::delete_credential,
             commands::connect_google_account,
             commands::list_google_accounts,
+            commands::disconnect_google_account,
             commands::list_google_calendars,
             commands::set_google_calendar_selected,
             commands::sync_google_calendar,
