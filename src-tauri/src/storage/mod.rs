@@ -298,6 +298,21 @@ impl Database {
     }
 
 
+
+    pub fn disconnect_provider_account(&self, account_id: &str) -> Result<(), String> {
+        let mut connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let transaction = connection.transaction().map_err(|_| "Could not start account disconnect")?;
+        let changed = transaction.execute(
+            "UPDATE provider_accounts SET status = 'disconnected', updated_at = CURRENT_TIMESTAMP WHERE id = ?1",
+            [account_id],
+        ).map_err(|_| "Could not disconnect provider account".to_string())?;
+        if changed == 0 { return Err("Provider account not found".into()); }
+        transaction.execute("DELETE FROM calendars WHERE account_id = ?1", [account_id])
+            .map_err(|_| "Could not clear account calendars".to_string())?;
+        transaction.commit().map_err(|_| "Could not commit account disconnect".to_string())?;
+        Ok(())
+    }
+
     pub fn set_provider_account_status(&self, account_id: &str, status: &str) -> Result<(), String> {
         if !matches!(status, "connected" | "reauth_required" | "disconnected" | "error") {
             return Err("Invalid provider account status".into());
