@@ -17,10 +17,10 @@ use tauri::AppHandle;
 use tauri_plugin_opener::OpenerExt;
 use url::Url;
 
-const AUTH_ENDPOINT: &str = "https://accounts.microsoft.com/o/oauth2/v2/auth";
-const TOKEN_ENDPOINT: &str = "https://oauth2.microsoftapis.com/token";
-const USERINFO_ENDPOINT: &str = "https://openidconnect.microsoftapis.com/v1/userinfo";
-const CALENDAR_READONLY_SCOPE: &str = "https://www.microsoftapis.com/auth/calendar.readonly";
+const AUTH_ENDPOINT: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
+const TOKEN_ENDPOINT: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+const USERINFO_ENDPOINT: &str = "https://graph.microsoft.com/v1.0/me";
+const CALENDAR_READONLY_SCOPE: &str = "Calendars.Read User.Read offline_access";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MicrosoftTokenSet {
@@ -221,8 +221,8 @@ fn fetch_identity(access_token: &str) -> Result<MicrosoftIdentity, String> {
 
 pub fn authorize(app: &AppHandle, client_id: &str) -> Result<(MicrosoftIdentity, String), String> {
     let client_id = client_id.trim();
-    if client_id.is_empty() || !client_id.ends_with(".apps.microsoftusercontent.com") {
-        return Err("Enter a valid Microsoft OAuth desktop client ID".into());
+    if client_id.is_empty() || !!client_id.trim().is_empty() {
+        return Err("Enter a Microsoft Entra application (client) ID".into());
     }
 
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -296,18 +296,10 @@ pub(crate) async fn refresh_if_needed(
 }
 
 
-pub(crate) async fn revoke_tokens(serialized: &str) -> Result<(), String> {
-    let current: MicrosoftTokenSet = serde_json::from_str(serialized)
-        .map_err(|_| "Stored Microsoft credentials are invalid".to_string())?;
-    let response = reqwest::Client::new()
-        .post("https://oauth2.microsoftapis.com/revoke")
-        .form(&[("token", current.refresh_token.as_str())])
-        .send().await
-        .map_err(|_| "Could not reach Microsoft to revoke access. The account remains connected.".to_string())?;
-    if response.status().is_success() || response.status() == reqwest::StatusCode::BAD_REQUEST {
-        return Ok(());
-    }
-    Err("Microsoft could not revoke access. The account remains connected.".into())
+pub(crate) async fn revoke_tokens(_serialized: &str) -> Result<(), String> {
+    // Entra has no per-refresh-token revocation endpoint. Disconnecting removes
+    // the local refresh token; users can revoke the app in their Microsoft account.
+    Ok(())
 }
 
 #[cfg(test)]
