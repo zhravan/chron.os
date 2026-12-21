@@ -24,11 +24,11 @@ const CALENDAR_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/calendar.
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GoogleTokenSet {
-    access_token: String,
-    refresh_token: String,
-    token_type: String,
-    scope: String,
-    expires_at_epoch: i64,
+    pub(crate) access_token: String,
+    pub(crate) refresh_token: String,
+    pub(crate) token_type: String,
+    pub(crate) scope: String,
+    pub(crate) expires_at_epoch: i64,
 }
 
 #[derive(Debug, Clone)]
