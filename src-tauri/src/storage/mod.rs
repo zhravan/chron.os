@@ -366,6 +366,9 @@ impl Database {
             ).map_err(|_| "Could not save calendar details".to_string())?;
         }
         transaction.commit().map_err(|_| "Could not commit calendar update".to_string())?;
+        // Release the connection mutex before list_calendars acquires it.
+        // std::sync::Mutex is not reentrant; retaining this guard deadlocks.
+        drop(connection);
         self.list_calendars(account_id)
     }
 
