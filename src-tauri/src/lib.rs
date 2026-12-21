@@ -1,5 +1,6 @@
 mod commands;
 mod domain;
+mod providers;
 mod storage;
 mod vault;
 mod security;
