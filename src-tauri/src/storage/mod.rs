@@ -6,6 +6,17 @@ use chrono_tz::Tz;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderAccountSummary {
+    pub id: String,
+    pub provider: String,
+    pub display_name: String,
+    pub status: String,
+    pub last_synced_at: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorldClock {
@@ -51,6 +62,13 @@ impl Database {
             let transaction = connection.transaction()?;
             transaction.execute_batch(include_str!("../../migrations/004_calendar_core.sql"))?;
             transaction.pragma_update(None, "user_version", 4)?;
+            transaction.commit()?;
+        }
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version < 5 {
+            let transaction = connection.transaction()?;
+            transaction.execute_batch(include_str!("../../migrations/005_app_preferences.sql"))?;
+            transaction.pragma_update(None, "user_version", 5)?;
             transaction.commit()?;
         }
         Ok(Self {
@@ -222,6 +240,60 @@ impl Database {
             ).map_err(|_| "Could not remove credential reference".to_string())?;
         }
         Ok(credential_ref)
+    }
+
+
+    pub fn upsert_provider_account(
+        &self, provider: &str, provider_subject_id: &str, display_name: &str,
+    ) -> Result<String, String> {
+        if provider.trim().is_empty() || provider_subject_id.trim().is_empty() || display_name.trim().is_empty() {
+            return Err("Provider account identity and display name are required".into());
+        }
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let existing: Option<String> = connection.query_row(
+            "SELECT id FROM provider_accounts WHERE provider = ?1 AND provider_subject_id = ?2",
+            params![provider, provider_subject_id], |row| row.get(0),
+        ).optional().map_err(|_| "Could not look up provider account".to_string())?;
+        let id = existing.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        connection.execute(
+            "INSERT INTO provider_accounts (id, provider, provider_subject_id, display_name, status, last_authenticated_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, 'connected', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+             ON CONFLICT(provider, provider_subject_id) DO UPDATE SET
+               display_name = excluded.display_name, status = 'connected',
+               last_authenticated_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP",
+            params![id, provider, provider_subject_id, display_name],
+        ).map_err(|_| "Could not save provider account".to_string())?;
+        Ok(id)
+    }
+
+    pub fn list_provider_accounts(&self, provider: &str) -> Result<Vec<ProviderAccountSummary>, String> {
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let mut statement = connection.prepare(
+            "SELECT id, provider, display_name, status, last_synced_at
+             FROM provider_accounts WHERE provider = ?1 AND status != 'disconnected'
+             ORDER BY display_name COLLATE NOCASE"
+        ).map_err(|_| "Could not query provider accounts".to_string())?;
+        let rows = statement.query_map([provider], |row| Ok(ProviderAccountSummary {
+            id: row.get(0)?, provider: row.get(1)?, display_name: row.get(2)?,
+            status: row.get(3)?, last_synced_at: row.get(4)?,
+        })).map_err(|_| "Could not read provider accounts".to_string())?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|_| "Could not read provider accounts".to_string())
+    }
+
+    pub fn set_app_preference(&self, key: &str, value: &str) -> Result<(), String> {
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        connection.execute(
+            "INSERT INTO app_preferences(key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+            params![key, value],
+        ).map_err(|_| "Could not save application preference".to_string())?;
+        Ok(())
+    }
+
+    pub fn app_preference(&self, key: &str) -> Result<Option<String>, String> {
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        connection.query_row("SELECT value FROM app_preferences WHERE key = ?1", [key], |row| row.get(0))
+            .optional().map_err(|_| "Could not read application preference".to_string())
     }
 
     pub fn delete_world_clock(&self, id: i64) -> Result<(), String> {
