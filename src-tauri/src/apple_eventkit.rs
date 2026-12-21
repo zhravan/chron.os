@@ -79,7 +79,7 @@ mod platform {
         let events = store.events_matching(&predicate)
             .map_err(|error| format!("Could not fetch Apple Calendar events: {error}"))?;
 
-        events.into_iter().filter_map(|event| {
+        let mapped = events.into_iter().filter_map(|event| {
             let provider_event_id = event.identifier.clone()
                 .or_else(|| event.calendar_item_identifier.clone())?;
             let time = if event.all_day {
@@ -131,7 +131,8 @@ mod platform {
                 provider_version: event.last_modified_date.clone(),
                 provider_updated_at,
             })
-        }).collect::<Vec<_>>().pipe(Ok)
+        }).collect::<Vec<_>>();
+        Ok(mapped)
     }
 }
 
