@@ -8,6 +8,7 @@ Each calendar integration implements a provider contract and reports capabilitie
 
 Initial targets:
 - Google Calendar API: desktop/public-client OAuth and incremental sync token.
+- Microsoft Graph: desktop/public-client OAuth with PKCE, per-calendar calendarView delta links, and a bounded rolling sync window (one year back through two years ahead).
 - Microsoft Graph: desktop/public-client OAuth and calendar delta query.
 - Apple EventKit: native macOS-only adapter.
 - CalDAV: separate cross-platform adapter for tested servers/authentication modes, including a separately validated iCloud flow.
@@ -21,6 +22,8 @@ The Rust core defines a provider-neutral `CalendarProvider` interface. Adapters 
 The coordinator must persist a batch's event changes and cursor in one SQLite transaction. Cursor identity is scoped by local account, local calendar and a stable query fingerprint. Provider-issued cursor values remain opaque and are never shared between calendars or query shapes.
 
 The normalized event model distinguishes timed instants (UTC plus optional IANA timezone) from all-day date ranges (date-only start and exclusive end). Recurring instances retain occurrence identity. Provider adapters must not silently flatten cancellation or recurrence exceptions.
+
+Microsoft Graph v1.0 calendarView delta is scoped to a calendar and fixed start/end range. The initial request uses a rolling window from one year before the initial sync date through two years after it; Graph encodes that range in its opaque delta link. Persist the complete delta link only after all pages have been applied with the event changes. If Graph invalidates the delta state, perform a full replacement sync for that calendar. Microsoft desktop sign-in uses the system browser, authorization code + PKCE, a loopback callback, delegated Calendars.Read and User.Read, and offline_access. Refresh tokens remain in the OS credential vault.
 
 ## Consequences
 - New providers do not require provider-specific UI.
