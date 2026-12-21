@@ -433,4 +433,21 @@ mod tests {
         ).is_err());
     }
 
+
+    #[test]
+    fn provider_account_upsert_is_idempotent_and_preferences_persist() {
+        let database = Database::new(":memory:").expect("database should initialize");
+        let first = database.upsert_provider_account("google", "google-subject-1", "Work").unwrap();
+        let second = database.upsert_provider_account("google", "google-subject-1", "Work account").unwrap();
+        assert_eq!(first, second);
+        let accounts = database.list_provider_accounts("google").unwrap();
+        assert_eq!(accounts.len(), 1);
+        assert_eq!(accounts[0].display_name, "Work account");
+        database.set_app_preference("google_oauth_client_id", "public-client-id.apps.googleusercontent.com").unwrap();
+        assert_eq!(
+            database.app_preference("google_oauth_client_id").unwrap().as_deref(),
+            Some("public-client-id.apps.googleusercontent.com")
+        );
+    }
+
 }
