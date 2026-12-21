@@ -2,7 +2,7 @@ use chrono::{Local, SecondsFormat};
 use serde::Serialize;
 use tauri::{AppHandle, State};
 
-use crate::storage::{Database, ProviderAccountSummary, WorldClock};
+use crate::storage::{CalendarSummary, Database, ProviderAccountSummary, WorldClock};
 use crate::vault::CredentialVault;
 
 #[derive(Serialize)]
@@ -196,4 +196,177 @@ pub fn list_google_accounts(
     database: State<'_, Database>,
 ) -> Result<Vec<ProviderAccountSummary>, String> {
     database.list_provider_accounts("google")
+}
+
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarSyncSummary {
+    account_id: String,
+    calendar_id: String,
+    changed_events: usize,
+    removed_events: usize,
+    full_resync: bool,
+}
+
+async fn google_credentials(
+    account_id: &str,
+    database: &Database,
+    vault: &crate::vault::OsCredentialVault,
+) -> Result<(String, String), String> {
+    use crate::vault::CredentialVault;
+    let credential_ref = database.credential_reference("google", account_id)?
+        .ok_or_else(|| "Google credentials are missing. Reconnect this account.".to_string())?;
+    let serialized = vault.retrieve(&credential_ref)?;
+    let client_id = database.app_preference("google_oauth_client_id")?
+        .ok_or_else(|| "Google OAuth client ID is missing. Reconnect this account.".to_string())?;
+    let (tokens, changed) = crate::google_oauth::refresh_if_needed(&client_id, &serialized).await
+        .map_err(|error| {
+            if error.contains("Reconnect") || error.contains("revoked") {
+                let _ = database.set_provider_account_status(account_id, "reauth_required");
+            }
+            error
+        })?;
+    if changed {
+        let serialized = serde_json::to_string(&tokens)
+            .map_err(|_| "Could not serialize refreshed Google credentials".to_string())?;
+        vault.store(&credential_ref, &serialized)?;
+    }
+    Ok((tokens.access_token, credential_ref))
+}
+
+fn google_error_message(error: crate::providers::ProviderError) -> String {
+    use crate::providers::ProviderError::*;
+    match error {
+        AuthenticationRequired => "Google authorization expired. Reconnect this account.".into(),
+        PermissionDenied => "Google denied calendar access. Check the account's calendar permissions.".into(),
+        RateLimited { retry_after_seconds: Some(seconds) } => format!("Google is rate limiting Chronos. Retry in about {seconds} seconds."),
+        RateLimited { retry_after_seconds: None } => "Google is rate limiting Chronos. Try again shortly.".into(),
+        CursorInvalid => "Google sync cursor expired; a full resync is required.".into(),
+        NetworkUnavailable => "Could not reach Google Calendar. Check your internet connection.".into(),
+        ProviderUnavailable => "Google Calendar is temporarily unavailable. Try again later.".into(),
+        InvalidResponse => "Google returned calendar data Chronos could not understand.".into(),
+        UnsupportedOperation => "This Google Calendar operation is not supported.".into(),
+        Other(message) => format!("Google Calendar error: {message}"),
+    }
+}
+
+#[tauri::command]
+pub async fn list_google_calendars(
+    account_id: String,
+    database: State<'_, Database>,
+    vault: State<'_, crate::vault::OsCredentialVault>,
+) -> Result<Vec<CalendarSummary>, String> {
+    let (access_token, _) = google_credentials(&account_id, &database, &vault).await?;
+    let calendars = crate::google_calendar::GoogleCalendarApi::default()
+        .list_calendars(&access_token).await.map_err(google_error_message)?;
+    database.save_provider_calendars(&account_id, &calendars)
+}
+
+#[tauri::command]
+pub fn set_google_calendar_selected(
+    account_id: String,
+    calendar_id: String,
+    selected: bool,
+    database: State<'_, Database>,
+) -> Result<(), String> {
+    database.set_calendar_selected(&account_id, &calendar_id, selected)
+}
+
+async fn sync_one_google_calendar(
+    account_id: String,
+    calendar_id: String,
+    database: &Database,
+    vault: &crate::vault::OsCredentialVault,
+) -> Result<CalendarSyncSummary, String> {
+    let (access_token, _) = google_credentials(&account_id, database, vault).await?;
+    let calendars = database.list_calendars(&account_id)?;
+    let calendar = calendars.into_iter().find(|item| item.id == calendar_id)
+        .ok_or_else(|| "Calendar not found for this Google account".to_string())?;
+    if !calendar.is_selected {
+        return Err("Select this calendar before syncing it".into());
+    }
+    let provider_calendar = crate::domain::ProviderCalendar {
+        provider_calendar_id: calendar.provider_calendar_id.clone(),
+        name: calendar.name.clone(),
+        description: None,
+        color: calendar.color.clone(),
+        access_role: None,
+        is_primary: calendar.is_primary,
+    };
+    let fingerprint = crate::google_calendar::SYNC_QUERY_FINGERPRINT;
+    let cursor = database.sync_cursor(&account_id, &calendar_id, fingerprint)?;
+    let mut full_resync = cursor.is_none();
+    let api = crate::google_calendar::GoogleCalendarApi::default();
+    let batch = match api.sync_calendar(&access_token, &account_id, &provider_calendar, cursor.as_deref()).await {
+        Ok(batch) => batch,
+        Err(crate::providers::ProviderError::CursorInvalid) if cursor.is_some() => {
+            database.clear_sync_cursor(&account_id, &calendar_id, fingerprint)?;
+            full_resync = true;
+            api.sync_calendar(&access_token, &account_id, &provider_calendar, None).await
+                .map_err(google_error_message)?
+        }
+        Err(error) => {
+            if matches!(&error, crate::providers::ProviderError::AuthenticationRequired) {
+                let _ = database.set_provider_account_status(&account_id, "reauth_required");
+            }
+            return Err(google_error_message(error));
+        }
+    };
+    let next_cursor = batch.next_cursor.as_deref()
+        .ok_or_else(|| "Google did not return a sync cursor; existing local data was left unchanged".to_string())?;
+    let changed_events = batch.changed_events.len();
+    let removed_events = batch.removed_events.len();
+    database.persist_google_sync(
+        &account_id, &calendar_id, fingerprint,
+        &batch.changed_events, &batch.removed_events, next_cursor,
+    )?;
+    Ok(CalendarSyncSummary {
+        account_id, calendar_id, changed_events, removed_events, full_resync,
+    })
+}
+
+
+#[tauri::command]
+pub async fn sync_google_calendar(
+    account_id: String,
+    calendar_id: String,
+    database: State<'_, Database>,
+    vault: State<'_, crate::vault::OsCredentialVault>,
+) -> Result<CalendarSyncSummary, String> {
+    sync_one_google_calendar(account_id, calendar_id, &database, &vault).await
+}
+
+#[tauri::command]
+pub async fn sync_selected_google_calendars(
+    account_id: String,
+    database: State<'_, Database>,
+    vault: State<'_, crate::vault::OsCredentialVault>,
+) -> Result<Vec<CalendarSyncSummary>, String> {
+    let calendars = database.list_calendars(&account_id)?;
+    let mut results = Vec::new();
+    for calendar in calendars.into_iter().filter(|item| item.is_selected) {
+        results.push(sync_one_google_calendar(
+            account_id.clone(), calendar.id, &database, &vault,
+        ).await?);
+    }
+    Ok(results)
+}
+
+
+#[tauri::command]
+pub async fn disconnect_google_account(
+    account_id: String,
+    database: State<'_, Database>,
+    vault: State<'_, crate::vault::OsCredentialVault>,
+) -> Result<(), String> {
+    use crate::vault::CredentialVault;
+    let credential_ref = database.credential_reference("google", &account_id)?;
+    if let Some(reference) = credential_ref {
+        let serialized = vault.retrieve(&reference)?;
+        crate::google_oauth::revoke_tokens(&serialized).await?;
+        vault.delete(&reference)?;
+        database.delete_credential_reference("google", &account_id)?;
+    }
+    database.disconnect_provider_account(&account_id)
 }

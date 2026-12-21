@@ -132,3 +132,19 @@ h2 { margin: 0; font-size: 15px; font-weight: 620; letter-spacing: -.2px; }
 .google-permission{display:flex;flex-direction:column;gap:5px;margin-top:14px;padding:12px 14px;border:1px solid var(--line,#e8edf3);border-radius:10px;font-size:11px;line-height:1.5}
 .google-permission span{color:var(--muted,#687589)}
 .google-connect-button{margin-top:18px;width:100%;justify-content:center}
+
+
+.google-account-block+.google-account-block{border-top:1px solid var(--line,#edf0f4)}
+.google-calendar-list{padding:4px 0 8px 20px}
+.google-calendar-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line,#edf0f4)}
+.google-calendar-row label{display:flex;align-items:center;gap:9px;min-width:0;font-size:12px}
+.google-calendar-row input{accent-color:var(--accent,#5598e8)}
+.google-calendar-name{display:flex;align-items:center;gap:7px}
+.google-calendar-name small{font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted,#778397)}
+.google-calendar-actions{display:flex;align-items:center;gap:12px;flex:none;font-size:10px;color:var(--muted,#778397)}
+.google-calendar-actions button{font-size:11px}
+@media(max-width:620px){.google-calendar-row{align-items:flex-start;flex-direction:column}.google-calendar-actions{width:100%;justify-content:space-between}}
+
+.google-account-actions{display:flex;align-items:center;gap:14px;margin-left:auto;flex:none}
+.disconnect-google{color:#b45b5b!important}
+@media(max-width:620px){.google-account-actions{gap:8px}.connected-account{flex-wrap:wrap}}

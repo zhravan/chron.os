@@ -6,6 +6,7 @@ type AppInfo = { name: string; version: string; platform: string };
 type WorldClock = { id: number; timezoneId: string; cityLabel: string; customLabel: string | null; sortOrder: number };
 type CityOption = { city: string; timezone: string; region: string };
 type ProviderAccount = { id:string; provider:string; displayName:string; status:string; lastSyncedAt:string|null };
+type CalendarSummary = { id:string; accountId:string; providerCalendarId:string; name:string; color:string|null; isPrimary:boolean; isSelected:boolean; syncStatus:string; lastSyncedAt:string|null };
 const cityOptions: CityOption[] = [
   {city:"Bengaluru",timezone:"Asia/Kolkata",region:"India"},{city:"Mumbai",timezone:"Asia/Kolkata",region:"India"},{city:"Delhi",timezone:"Asia/Kolkata",region:"India"},
   {city:"Singapore",timezone:"Asia/Singapore",region:"Asia"},{city:"Tokyo",timezone:"Asia/Tokyo",region:"Asia"},{city:"Seoul",timezone:"Asia/Seoul",region:"Asia"},{city:"Dubai",timezone:"Asia/Dubai",region:"Middle East"},
@@ -37,6 +38,9 @@ export default function App() {
   const [googleConnecting,setGoogleConnecting]=useState(false);
   const [googleClientId,setGoogleClientId]=useState("");
   const [googleBusy,setGoogleBusy]=useState(false);
+  const [googleCalendars,setGoogleCalendars]=useState<Record<string,CalendarSummary[]>>({});
+  const [expandedGoogleAccount,setExpandedGoogleAccount]=useState<string|null>(null);
+  const [syncingCalendar,setSyncingCalendar]=useState<string|null>(null);
   async function loadClocks(){setWorldClocks(await invoke<WorldClock[]>("list_world_clocks"));}
   async function refresh(){await loadClocks();}
   useEffect(()=>{const timer=window.setInterval(()=>setNow(new Date()),15000);return()=>window.clearInterval(timer);},[]);
@@ -74,6 +78,26 @@ export default function App() {
     try{await invoke("reorder_world_clocks",{ids:next.map(clock=>clock.id)});await refresh();}
     catch(reason){setError(String(reason));await refresh();}
   }
+  async function disconnectGoogle(accountId:string){
+    if(!window.confirm("Disconnect this Google account and remove its locally cached calendars and events?"))return;
+    try{await invoke("disconnect_google_account",{accountId});setGoogleAccounts(current=>current.filter(item=>item.id!==accountId));setGoogleCalendars(current=>{const next={...current};delete next[accountId];return next;});if(expandedGoogleAccount===accountId)setExpandedGoogleAccount(null);}
+    catch(reason){setError(String(reason));}
+  }
+  async function loadGoogleCalendars(accountId:string){
+    setError("");
+    try{const calendars=await invoke<CalendarSummary[]>("list_google_calendars",{accountId});setGoogleCalendars(current=>({...current,[accountId]:calendars}));setExpandedGoogleAccount(accountId);}
+    catch(reason){setError(String(reason));}
+  }
+  async function selectGoogleCalendar(accountId:string,calendarId:string,selected:boolean){
+    try{await invoke("set_google_calendar_selected",{accountId,calendarId,selected});setGoogleCalendars(current=>({...current,[accountId]:(current[accountId]||[]).map(item=>item.id===calendarId?{...item,isSelected:selected}:item)}));}
+    catch(reason){setError(String(reason));}
+  }
+  async function syncGoogleCalendar(accountId:string,calendarId:string){
+    setSyncingCalendar(calendarId);setError("");
+    try{await invoke("sync_google_calendar",{accountId,calendarId});await loadGoogleCalendars(accountId);}
+    catch(reason){setError(String(reason));}
+    finally{setSyncingCalendar(null);}
+  }
   async function connectGoogle(){
     setGoogleBusy(true);setError("");
     try{const account=await invoke<ProviderAccount>("connect_google_account",{clientId:googleClientId.trim()});setGoogleAccounts(current=>[...current.filter(item=>item.id!==account.id),account]);setGoogleConnecting(false);setGoogleClientId("");}
@@ -101,7 +125,7 @@ export default function App() {
         </article>)}</section>:<section className="empty-clocks"><div className="empty-icon"><MapPin size={22}/></div><strong>No locations pinned yet</strong><span>Add cities to compare local times around the world.</span><button className="text-button" onClick={()=>setIsAdding(true)}>Add your first location <ArrowUpRight size={15}/></button></section>}
         <section className="comparison-card"><div className="comparison-title"><div className="next-icon"><SlidersHorizontal size={18}/></div><div className="next-copy"><strong>Time comparison</strong><span>Move the timeline to compare another moment across every pinned city.</span></div><strong className="shift-value">{timeShift===0?"Now":timeShift>0?"+"+timeShift+"h":timeShift+"h"}</strong></div><input aria-label="Time comparison offset" type="range" min="-12" max="12" step="1" value={timeShift} onChange={e=>setTimeShift(Number(e.target.value))}/><div className="range-labels"><span>12 hours earlier</span><button onClick={()=>setTimeShift(0)}>Reset to now</button><span>12 hours later</span></div></section>
         <section className="next-step-card"><div className="next-icon"><CalendarDays size={19}/></div><div className="next-copy"><strong>Bring your calendar into Chronos</strong><span>Connect Google Calendar with read-only access. Microsoft and Apple integrations are coming next.</span></div><button className="text-button" onClick={()=>{setError("");setGoogleConnecting(true);}}>Connect Google <ArrowUpRight size={15}/></button></section>
-        {googleAccounts.length>0&&<section className="connected-accounts"><div className="connected-heading">CONNECTED GOOGLE ACCOUNTS</div>{googleAccounts.map(account=><div className="connected-account" key={account.id}><span className="connected-dot"/><div><strong>{account.displayName}</strong><small>Google Calendar · {account.status}</small></div></div>)}</section>}
+        {googleAccounts.length>0&&<section className="connected-accounts"><div className="connected-heading">CONNECTED GOOGLE ACCOUNTS</div>{googleAccounts.map(account=><div className="google-account-block" key={account.id}><div className="connected-account"><span className="connected-dot"/><div><strong>{account.displayName}</strong><small>Google Calendar · {account.status}</small></div><div className="google-account-actions"><button className="text-button" onClick={()=>expandedGoogleAccount===account.id?setExpandedGoogleAccount(null):loadGoogleCalendars(account.id)}>{expandedGoogleAccount===account.id?"Hide calendars":"Manage calendars"}</button><button className="text-button disconnect-google" onClick={()=>disconnectGoogle(account.id)}>Disconnect</button></div></div>{expandedGoogleAccount===account.id&&<div className="google-calendar-list">{(googleCalendars[account.id]||[]).map(calendar=><div className="google-calendar-row" key={calendar.id}><label><input type="checkbox" checked={calendar.isSelected} onChange={event=>selectGoogleCalendar(account.id,calendar.id,event.target.checked)}/><span className="google-calendar-name">{calendar.name}{calendar.isPrimary&&<small>Primary</small>}</span></label><div className="google-calendar-actions"><span>{calendar.syncStatus==="synced"?"Synced":calendar.syncStatus}</span><button className="text-button" disabled={!calendar.isSelected||syncingCalendar===calendar.id} onClick={()=>syncGoogleCalendar(account.id,calendar.id)}>{syncingCalendar===calendar.id?"Syncing…":"Sync now"}</button></div></div>)}</div>}</div>)}</section>}
         <footer className="page-footer"><span>Built for people working across time.</span><span>{appInfo?appInfo.name+" "+appInfo.version:"Chronos · local-first"}</span></footer>
       </div>
     </section>

@@ -2,6 +2,7 @@ mod commands;
 mod domain;
 mod providers;
 mod google_oauth;
+mod google_calendar;
 mod storage;
 mod vault;
 mod security;
@@ -88,6 +89,11 @@ pub fn run() {
             commands::delete_credential,
             commands::connect_google_account,
             commands::list_google_accounts,
+            commands::disconnect_google_account,
+            commands::list_google_calendars,
+            commands::set_google_calendar_selected,
+            commands::sync_google_calendar,
+            commands::sync_selected_google_calendars,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Chronos");

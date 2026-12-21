@@ -24,11 +24,11 @@ const CALENDAR_READONLY_SCOPE: &str = "https://www.googleapis.com/auth/calendar.
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GoogleTokenSet {
-    access_token: String,
-    refresh_token: String,
-    token_type: String,
-    scope: String,
-    expires_at_epoch: i64,
+    pub(crate) access_token: String,
+    pub(crate) refresh_token: String,
+    pub(crate) token_type: String,
+    pub(crate) scope: String,
+    pub(crate) expires_at_epoch: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -249,6 +249,59 @@ pub fn authorize(app: &AppHandle, client_id: &str) -> Result<(GoogleIdentity, St
     let serialized = serde_json::to_string(&tokens)
         .map_err(|_| "Could not prepare secure Google credentials".to_string())?;
     Ok((identity, serialized))
+}
+
+
+/// Refresh an access token before expiry. Returns the updated token set and
+/// whether it changed so callers can persist rotated credentials in the OS vault.
+pub(crate) async fn refresh_if_needed(
+    client_id: &str,
+    serialized: &str,
+) -> Result<(GoogleTokenSet, bool), String> {
+    let current: GoogleTokenSet = serde_json::from_str(serialized)
+        .map_err(|_| "Stored Google credentials are invalid. Reconnect this account.".to_string())?;
+    if current.expires_at_epoch > chrono::Utc::now().timestamp() + 300 {
+        return Ok((current, false));
+    }
+    let response = reqwest::Client::new()
+        .post(TOKEN_ENDPOINT)
+        .form(&[
+            ("client_id", client_id),
+            ("refresh_token", current.refresh_token.as_str()),
+            ("grant_type", "refresh_token"),
+        ])
+        .send().await
+        .map_err(|_| "Could not reach Google's token service. Check your connection.".to_string())?;
+    if response.status() == reqwest::StatusCode::BAD_REQUEST || response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Err("Google authorization has expired or was revoked. Reconnect this account.".into());
+    }
+    let response = response.error_for_status()
+        .map_err(|_| "Google could not refresh the access token. Try again later.".to_string())?;
+    let refreshed = response.json::<TokenResponse>().await
+        .map_err(|_| "Google returned an invalid token refresh response".to_string())?;
+    let updated = GoogleTokenSet {
+        access_token: refreshed.access_token,
+        refresh_token: refreshed.refresh_token.filter(|value| !value.is_empty()).unwrap_or(current.refresh_token),
+        token_type: refreshed.token_type,
+        scope: refreshed.scope.unwrap_or(current.scope),
+        expires_at_epoch: chrono::Utc::now().timestamp() + refreshed.expires_in,
+    };
+    Ok((updated, true))
+}
+
+
+pub(crate) async fn revoke_tokens(serialized: &str) -> Result<(), String> {
+    let current: GoogleTokenSet = serde_json::from_str(serialized)
+        .map_err(|_| "Stored Google credentials are invalid".to_string())?;
+    let response = reqwest::Client::new()
+        .post("https://oauth2.googleapis.com/revoke")
+        .form(&[("token", current.refresh_token.as_str())])
+        .send().await
+        .map_err(|_| "Could not reach Google to revoke access. The account remains connected.".to_string())?;
+    if response.status().is_success() || response.status() == reqwest::StatusCode::BAD_REQUEST {
+        return Ok(());
+    }
+    Err("Google could not revoke access. The account remains connected.".into())
 }
 
 #[cfg(test)]
