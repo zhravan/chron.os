@@ -63,7 +63,6 @@ struct EventDateTime { date_time: Option<String>, date: Option<String>, time_zon
 struct GoogleAttendee { #[serde(rename = "self")] self_: Option<bool>, organizer: Option<bool>, response_status: Option<String> }
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
-#[serde(rename_all = "camelCase")]
 struct ConferenceData { entry_points: Option<Vec<ConferenceEntryPoint>> }
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -205,9 +204,9 @@ fn map_event(account_id: &str, calendar_id: &str, item: GoogleEvent) -> Result<O
                 _ => None,
             }
         });
-    let meeting_url = item.hangout_link.or_else(|| item.conference_data.and_then(|data| data.entry_points
-        .unwrap_or_default().into_iter().find(|entry| entry.entry_point_type.as_deref() == Some("video"))
-        .and_then(|entry| entry.uri)));
+    let meeting_url = item.hangout_link.clone().or_else(|| item.conference_data.as_ref().and_then(|data| data.entry_points.as_ref()
+        .and_then(|entries| entries.iter().find(|entry| entry.entry_point_type.as_deref() == Some("video")))
+        .and_then(|entry| entry.uri.clone())));
     let updated = item.updated.as_deref().and_then(|value| DateTime::parse_from_rfc3339(value).ok()).map(|value| value.with_timezone(&Utc));
     Ok(Some(CalendarEvent {
         identity: event_identity(account_id, calendar_id, &item),
