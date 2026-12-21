@@ -11,7 +11,7 @@ A local-first, open-source desktop companion for world clocks, calendars, and me
 
 ## Current status
 
-**World clock foundation implemented.** Chronos now includes an offline IANA timezone catalog, persisted pinned locations and labels, reorder controls, 12/24-hour preference, and a time-comparison slider. The desktop lifecycle and OS credential vault are also in place; calendar integration remains upcoming.
+**World clock foundation and remote calendar connections implemented.** Chronos includes an offline IANA timezone catalog, persisted pinned locations and labels, reorder controls, 12/24-hour preference, and a time-comparison slider. Google Calendar and Microsoft Graph account connections are available; native Apple EventKit integration is macOS-only and currently under validation.
 
 The main window, local SQLite world-clock persistence, native tray menu, single-instance focus behavior, and OS autostart adapter are implemented in the Rust/Tauri shell. Closing the main window hides Chronos; use the tray's Quit action to stop the process. Linux tray behavior remains desktop-environment dependent and requires runtime validation.
 
