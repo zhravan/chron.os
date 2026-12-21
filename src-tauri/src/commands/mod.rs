@@ -273,14 +273,13 @@ pub fn set_google_calendar_selected(
     database.set_calendar_selected(&account_id, &calendar_id, selected)
 }
 
-#[tauri::command]
-pub async fn sync_google_calendar(
+async fn sync_one_google_calendar(
     account_id: String,
     calendar_id: String,
-    database: State<'_, Database>,
-    vault: State<'_, crate::vault::OsCredentialVault>,
+    database: &Database,
+    vault: &crate::vault::OsCredentialVault,
 ) -> Result<CalendarSyncSummary, String> {
-    let (access_token, _) = google_credentials(&account_id, &database, &vault).await?;
+    let (access_token, _) = google_credentials(&account_id, database, vault).await?;
     let calendars = database.list_calendars(&account_id)?;
     let calendar = calendars.into_iter().find(|item| item.id == calendar_id)
         .ok_or_else(|| "Calendar not found for this Google account".to_string())?;
@@ -328,6 +327,17 @@ pub async fn sync_google_calendar(
     })
 }
 
+
+#[tauri::command]
+pub async fn sync_google_calendar(
+    account_id: String,
+    calendar_id: String,
+    database: State<'_, Database>,
+    vault: State<'_, crate::vault::OsCredentialVault>,
+) -> Result<CalendarSyncSummary, String> {
+    sync_one_google_calendar(account_id, calendar_id, &database, &vault).await
+}
+
 #[tauri::command]
 pub async fn sync_selected_google_calendars(
     account_id: String,
@@ -337,8 +347,8 @@ pub async fn sync_selected_google_calendars(
     let calendars = database.list_calendars(&account_id)?;
     let mut results = Vec::new();
     for calendar in calendars.into_iter().filter(|item| item.is_selected) {
-        results.push(sync_google_calendar(
-            account_id.clone(), calendar.id, database.clone(), vault.clone(),
+        results.push(sync_one_google_calendar(
+            account_id.clone(), calendar.id, &database, &vault,
         ).await?);
     }
     Ok(results)
