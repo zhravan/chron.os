@@ -295,20 +295,19 @@ async fn sync_one_google_calendar(
         is_primary: calendar.is_primary,
     };
     let fingerprint = crate::google_calendar::SYNC_QUERY_FINGERPRINT;
-    let mut cursor = database.sync_cursor(&account_id, &calendar_id, fingerprint)?;
+    let cursor = database.sync_cursor(&account_id, &calendar_id, fingerprint)?;
     let mut full_resync = cursor.is_none();
     let api = crate::google_calendar::GoogleCalendarApi::default();
     let batch = match api.sync_calendar(&access_token, &account_id, &provider_calendar, cursor.as_deref()).await {
         Ok(batch) => batch,
         Err(crate::providers::ProviderError::CursorInvalid) if cursor.is_some() => {
             database.clear_sync_cursor(&account_id, &calendar_id, fingerprint)?;
-            cursor = None;
             full_resync = true;
             api.sync_calendar(&access_token, &account_id, &provider_calendar, None).await
                 .map_err(google_error_message)?
         }
         Err(error) => {
-            if matches!(error, crate::providers::ProviderError::AuthenticationRequired) {
+            if matches!(&error, crate::providers::ProviderError::AuthenticationRequired) {
                 let _ = database.set_provider_account_status(&account_id, "reauth_required");
             }
             return Err(google_error_message(error));
