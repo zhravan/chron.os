@@ -2,8 +2,8 @@
 //! and lossless mapping of timed/all-day and recurring event instances.
 
 use chrono::{DateTime, NaiveDate, Utc};
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use serde::Deserialize;
-use url::form_urlencoded;
 
 use crate::{
     domain::{CalendarEvent, EventStatus, EventTime, ProviderCalendar, ProviderEventIdentity, ResponseStatus},
@@ -19,6 +19,7 @@ pub struct GoogleCalendarApi {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct CalendarListResponse { items: Option<Vec<CalendarItem>>, next_page_token: Option<String> }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +33,7 @@ struct CalendarItem {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct EventsResponse { items: Option<Vec<GoogleEvent>>, next_page_token: Option<String>, next_sync_token: Option<String> }
 
 #[derive(Deserialize, Clone)]
@@ -59,7 +61,7 @@ struct GoogleEvent {
 struct EventDateTime { date_time: Option<String>, date: Option<String>, time_zone: Option<String> }
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
-struct GoogleAttendee { self_: Option<bool>, organizer: Option<bool>, response_status: Option<String> }
+struct GoogleAttendee { #[serde(rename = "self")] self_: Option<bool>, organizer: Option<bool>, response_status: Option<String> }
 #[derive(Deserialize, Clone)]
 struct ConferenceData { entry_points: Option<Vec<ConferenceEntryPoint>> }
 #[derive(Deserialize, Clone)]
@@ -77,7 +79,7 @@ impl GoogleCalendarApi {
         loop {
             let mut request = self.client.get(format!("{API_ROOT}/users/me/calendarList"))
                 .bearer_auth(access_token).query(&[("maxResults", "250")]);
-            if let Some(token) = &page_token { request = request.query(&[("pageToken", token)]); }
+            if let Some(token) = &page_token { request = request.query(&[("pageToken", token.as_str())]); }
             let response = request.send().await.map_err(|_| ProviderError::NetworkUnavailable)?;
             let page = decode_response::<CalendarListResponse>(response).await?;
             result.extend(page.items.unwrap_or_default().into_iter().map(|item| ProviderCalendar {
@@ -107,7 +109,7 @@ impl GoogleCalendarApi {
         let mut next_sync_token: Option<String> = None;
         loop {
             let mut request = self.client
-                .get(format!("{API_ROOT}/calendars/{}/events", urlencoding::encode(&calendar.provider_calendar_id)))
+                .get(format!("{API_ROOT}/calendars/{}/events", utf8_percent_encode(&calendar.provider_calendar_id, NON_ALPHANUMERIC)))
                 .bearer_auth(access_token)
                 .query(&[("maxResults", "2500"), ("showDeleted", "true"), ("singleEvents", "false")]);
             if let Some(cursor) = cursor { request = request.query(&[("syncToken", cursor)]); }
