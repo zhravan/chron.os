@@ -289,6 +289,21 @@ pub(crate) async fn refresh_if_needed(
     Ok((updated, true))
 }
 
+
+pub(crate) async fn revoke_tokens(serialized: &str) -> Result<(), String> {
+    let current: GoogleTokenSet = serde_json::from_str(serialized)
+        .map_err(|_| "Stored Google credentials are invalid".to_string())?;
+    let response = reqwest::Client::new()
+        .post("https://oauth2.googleapis.com/revoke")
+        .form(&[("token", current.refresh_token.as_str())])
+        .send().await
+        .map_err(|_| "Could not reach Google to revoke access. The account remains connected.".to_string())?;
+    if response.status().is_success() || response.status() == reqwest::StatusCode::BAD_REQUEST {
+        return Ok(());
+    }
+    Err("Google could not revoke access. The account remains connected.".into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{pkce_challenge, random_url_safe};
