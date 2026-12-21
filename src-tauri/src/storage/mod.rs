@@ -297,6 +297,20 @@ impl Database {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(|_| "Could not read provider accounts".to_string())
     }
 
+
+    pub fn set_provider_account_status(&self, account_id: &str, status: &str) -> Result<(), String> {
+        if !matches!(status, "connected" | "reauth_required" | "disconnected" | "error") {
+            return Err("Invalid provider account status".into());
+        }
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let changed = connection.execute(
+            "UPDATE provider_accounts SET status = ?1, updated_at = CURRENT_TIMESTAMP WHERE id = ?2",
+            params![status, account_id],
+        ).map_err(|_| "Could not update provider account status".to_string())?;
+        if changed == 0 { return Err("Provider account not found".into()); }
+        Ok(())
+    }
+
     pub fn set_app_preference(&self, key: &str, value: &str) -> Result<(), String> {
         let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
         connection.execute(
@@ -380,6 +394,17 @@ impl Database {
         if next_cursor.is_empty() { return Err("Google did not return a sync cursor; sync was not committed".into()); }
         let mut connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
         let transaction = connection.transaction().map_err(|_| "Could not start calendar sync transaction")?;
+        let existing_cursor: Option<String> = transaction.query_row(
+            "SELECT cursor FROM sync_cursors WHERE account_id = ?1 AND calendar_id = ?2 AND query_fingerprint = ?3",
+            params![account_id, local_calendar_id, fingerprint], |row| row.get(0),
+        ).optional().map_err(|_| "Could not inspect previous sync cursor".to_string())?;
+        if existing_cursor.is_none() {
+            // A cursorless run is a complete initial/full snapshot. Replace the
+            // old cache only after the provider has returned every page.
+            transaction.execute("DELETE FROM events WHERE account_id = ?1 AND calendar_id = ?2",
+                params![account_id, local_calendar_id])
+                .map_err(|_| "Could not prepare full calendar resync".to_string())?;
+        }
         for event in events {
             event.validate().map_err(|_| "Google returned an invalid calendar event")?;
             let (start_at, end_at, start_date, end_date, timezone, all_day) = match &event.time {
