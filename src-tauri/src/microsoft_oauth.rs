@@ -242,7 +242,6 @@ pub fn authorize(app: &AppHandle, client_id: &str) -> Result<(MicrosoftIdentity,
         .append_pair("state", &state)
         .append_pair("code_challenge", &challenge)
         .append_pair("code_challenge_method", "S256")
-        .append_pair("access_type", "offline")
         .append_pair("prompt", "select_account");
 
     app.opener().open_url(authorization.as_str(), None::<&str>)
