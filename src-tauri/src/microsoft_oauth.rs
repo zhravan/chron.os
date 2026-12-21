@@ -221,7 +221,7 @@ fn fetch_identity(access_token: &str) -> Result<MicrosoftIdentity, String> {
 
 pub fn authorize(app: &AppHandle, client_id: &str) -> Result<(MicrosoftIdentity, String), String> {
     let client_id = client_id.trim();
-    if client_id.is_empty() || !!client_id.trim().is_empty() {
+    if client_id.trim().is_empty() {
         return Err("Enter a Microsoft Entra application (client) ID".into());
     }
 
