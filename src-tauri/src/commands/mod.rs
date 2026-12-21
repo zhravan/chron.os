@@ -352,3 +352,21 @@ pub async fn sync_selected_google_calendars(
     }
     Ok(results)
 }
+
+
+#[tauri::command]
+pub async fn disconnect_google_account(
+    account_id: String,
+    database: State<'_, Database>,
+    vault: State<'_, crate::vault::OsCredentialVault>,
+) -> Result<(), String> {
+    use crate::vault::CredentialVault;
+    let credential_ref = database.credential_reference("google", &account_id)?;
+    if let Some(reference) = credential_ref {
+        let serialized = vault.retrieve(&reference)?;
+        crate::google_oauth::revoke_tokens(&serialized).await?;
+        vault.delete(&reference)?;
+        database.delete_credential_reference("google", &account_id)?;
+    }
+    database.disconnect_provider_account(&account_id)
+}
