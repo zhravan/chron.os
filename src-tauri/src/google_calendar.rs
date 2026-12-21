@@ -63,6 +63,7 @@ struct EventDateTime { date_time: Option<String>, date: Option<String>, time_zon
 struct GoogleAttendee { #[serde(rename = "self")] self_: Option<bool>, organizer: Option<bool>, response_status: Option<String> }
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 struct ConferenceData { entry_points: Option<Vec<ConferenceEntryPoint>> }
 #[derive(Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -243,7 +244,7 @@ mod tests {
     fn all_day_events_use_exclusive_end_date() {
         let event = GoogleEvent {
             id: "all-day".into(), status: Some("confirmed".into()), summary: Some("Holiday".into()), description: None,
-            location: None, html_link: None, hangout_link: None,
+            location: None, hangout_link: None,
             start: Some(EventDateTime { date_time: None, date: Some("2026-12-21".into()), time_zone: None }),
             end: Some(EventDateTime { date_time: None, date: Some("2026-12-22".into()), time_zone: None }),
             original_start_time: None, recurring_event_id: None, updated: None, etag: None, attendees: None, conference_data: None,
