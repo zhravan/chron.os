@@ -631,4 +631,61 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn calendar_selection_and_sync_cursor_are_scoped_to_account_and_calendar() {
+        let database = Database::new(":memory:").unwrap();
+        let account = database.upsert_provider_account("google", "subject-1", "Work").unwrap();
+        let calendars = vec![
+            crate::domain::ProviderCalendar { provider_calendar_id: "primary".into(), name: "Primary".into(),
+                description: None, color: None, access_role: Some("owner".into()), is_primary: true },
+            crate::domain::ProviderCalendar { provider_calendar_id: "team".into(), name: "Team".into(),
+                description: None, color: None, access_role: Some("reader".into()), is_primary: false },
+        ];
+        let saved = database.save_provider_calendars(&account, &calendars).unwrap();
+        assert_eq!(saved.len(), 2);
+        database.set_calendar_selected(&account, &saved[1].id, false).unwrap();
+        let listed = database.list_calendars(&account).unwrap();
+        assert!(!listed.iter().find(|item| item.id == saved[1].id).unwrap().is_selected);
+        assert_eq!(database.sync_cursor(&account, &saved[0].id, "query-v1").unwrap(), None);
+    }
+
+    #[test]
+    fn full_google_sync_replaces_snapshot_and_incremental_sync_is_idempotent() {
+        use crate::domain::{CalendarEvent, EventStatus, EventTime, ProviderEventIdentity};
+        use chrono::NaiveDate;
+        let database = Database::new(":memory:").unwrap();
+        let account = database.upsert_provider_account("google", "subject-2", "Personal").unwrap();
+        let calendar = crate::domain::ProviderCalendar {
+            provider_calendar_id: "primary".into(), name: "Primary".into(), description: None,
+            color: None, access_role: Some("owner".into()), is_primary: true,
+        };
+        let saved = database.save_provider_calendars(&account, &[calendar]).unwrap();
+        let make_event = |event_id: &str, title: &str| CalendarEvent {
+            identity: ProviderEventIdentity { account_id: account.clone(), calendar_id: "primary".into(),
+                provider_event_id: event_id.into(), occurrence_id: String::new() },
+            recurring_event_id: None, title: title.into(), description: None,
+            time: EventTime::AllDay {
+                start_date: NaiveDate::from_ymd_opt(2026, 12, 21).unwrap(),
+                end_date_exclusive: NaiveDate::from_ymd_opt(2026, 12, 22).unwrap(),
+            },
+            status: EventStatus::Confirmed, response_status: None, location: None, meeting_url: None,
+            provider_version: Some("v1".into()), provider_updated_at: None,
+        };
+        let first = make_event("event-1", "Old snapshot");
+        database.persist_google_sync(&account, &saved[0].id, "query-v1", &[first], &[], "cursor-1").unwrap();
+        database.persist_google_sync(&account, &saved[0].id, "query-v1", &[make_event("event-1", "Updated")], &[], "cursor-2").unwrap();
+        {
+            let connection = database.connection.lock().unwrap();
+            let count: i64 = connection.query_row("SELECT COUNT(*) FROM events WHERE calendar_id = ?1", [&saved[0].id], |row| row.get(0)).unwrap();
+            assert_eq!(count, 1);
+        }
+        database.clear_sync_cursor(&account, &saved[0].id, "query-v1").unwrap();
+        database.persist_google_sync(&account, &saved[0].id, "query-v1", &[make_event("event-2", "Fresh snapshot")], &[], "cursor-3").unwrap();
+        let connection = database.connection.lock().unwrap();
+        let ids: Vec<String> = connection.prepare("SELECT provider_event_id FROM events WHERE calendar_id = ?1").unwrap()
+            .query_map([&saved[0].id], |row| row.get(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+        assert_eq!(ids, vec!["event-2"]);
+    }
+
 }
