@@ -38,6 +38,13 @@ impl Database {
             transaction.pragma_update(None, "user_version", 2)?;
             transaction.commit()?;
         }
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version < 3 {
+            let transaction = connection.transaction()?;
+            transaction.execute_batch(include_str!("../../migrations/003_world_clock.sql"))?;
+            transaction.pragma_update(None, "user_version", 3)?;
+            transaction.commit()?;
+        }
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -126,6 +133,41 @@ impl Database {
             .map_err(|error| error.to_string())
     }
 
+    pub fn update_world_clock(&self, id: i64, custom_label: Option<&str>) -> Result<(), String> {
+        let label = custom_label.map(str::trim).filter(|value| !value.is_empty());
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let changed = connection.execute("UPDATE world_clocks SET custom_label = ?1 WHERE id = ?2", params![label, id]).map_err(|error| error.to_string())?;
+        if changed == 0 { return Err("World clock not found".into()); }
+        Ok(())
+    }
+
+    pub fn reorder_world_clocks(&self, ids: &[i64]) -> Result<(), String> {
+        let mut connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        let transaction = connection.transaction().map_err(|error| error.to_string())?;
+        let count: i64 = transaction.query_row("SELECT COUNT(*) FROM world_clocks", [], |row| row.get(0)).map_err(|error| error.to_string())?;
+        if count as usize != ids.len() { return Err("Reorder must include every pinned clock exactly once".into()); }
+        let mut seen = std::collections::HashSet::new();
+        if ids.iter().any(|id| !seen.insert(*id)) { return Err("Reorder contains duplicate clock IDs".into()); }
+        for (position, id) in ids.iter().enumerate() {
+            let changed = transaction.execute("UPDATE world_clocks SET sort_order = ?1 WHERE id = ?2", params![position as i64, id]).map_err(|error| error.to_string())?;
+            if changed == 0 { return Err("Reorder contains an unknown clock".into()); }
+        }
+        transaction.commit().map_err(|error| error.to_string())
+    }
+
+    pub fn clock_preference(&self, key: &str, default: &str) -> Result<String, String> {
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        connection.query_row("SELECT value FROM clock_preferences WHERE key = ?1", [key], |row| row.get(0))
+            .optional().map(|value| value.unwrap_or_else(|| default.to_string())).map_err(|error| error.to_string())
+    }
+
+    pub fn set_clock_preference(&self, key: &str, value: &str) -> Result<(), String> {
+        if key != "hour_format" || !["12", "24"].contains(&value) { return Err("Unsupported clock preference".into()); }
+        let connection = self.connection.lock().map_err(|_| "Database lock poisoned")?;
+        connection.execute("INSERT INTO clock_preferences(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value]).map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
     pub fn save_credential_reference(
         &self,
         provider: &str,
@@ -206,14 +248,29 @@ mod tests {
     }
 
     #[test]
-    fn rejects_invalid_timezones_and_duplicate_zones() {
+    fn accepts_multiple_cities_in_the_same_timezone() {
         let database = Database::new(":memory:").expect("in-memory database should initialize");
         assert!(database.add_world_clock("Nowhere", "Not/A_Timezone", None).is_err());
 
         database
             .add_world_clock("Bengaluru", "Asia/Kolkata", None)
             .expect("first timezone should be accepted");
-        assert!(database.add_world_clock("Mumbai", "Asia/Kolkata", None).is_err());
+        database.add_world_clock("Mumbai", "Asia/Kolkata", None).expect("same timezone can have multiple city labels");
+    }
+
+    #[test]
+    fn updates_labels_reorders_and_persists_preferences() {
+        let database = Database::new(":memory:").unwrap();
+        let first = database.add_world_clock("Bengaluru", "Asia/Kolkata", None).unwrap();
+        let second = database.add_world_clock("London", "Europe/London", None).unwrap();
+        database.update_world_clock(first.id, Some("Home")).unwrap();
+        database.reorder_world_clocks(&[second.id, first.id]).unwrap();
+        let clocks = database.list_world_clocks().unwrap();
+        assert_eq!(clocks[0].id, second.id);
+        assert_eq!(clocks[1].custom_label.as_deref(), Some("Home"));
+        assert_eq!(database.clock_preference("hour_format", "24").unwrap(), "24");
+        database.set_clock_preference("hour_format", "12").unwrap();
+        assert_eq!(database.clock_preference("hour_format", "24").unwrap(), "12");
     }
 
     #[test]
