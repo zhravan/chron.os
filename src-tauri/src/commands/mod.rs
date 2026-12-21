@@ -98,6 +98,31 @@ pub fn add_world_clock(
 }
 
 #[tauri::command]
+pub fn update_world_clock(id: i64, custom_label: Option<String>, database: State<'_, Database>) -> Result<(), String> {
+    database.update_world_clock(id, custom_label.as_deref())
+}
+
+#[tauri::command]
+pub fn reorder_world_clocks(ids: Vec<i64>, database: State<'_, Database>) -> Result<(), String> {
+    database.reorder_world_clocks(&ids)
+}
+
+#[tauri::command]
+pub fn clock_hour_format(database: State<'_, Database>) -> Result<String, String> {
+    database.clock_preference("hour_format", "24")
+}
+
+#[tauri::command]
+pub fn set_clock_hour_format(format: String, database: State<'_, Database>) -> Result<(), String> {
+    database.set_clock_preference("hour_format", &format)
+}
+
+#[tauri::command]
+pub fn timezone_catalog() -> Vec<String> {
+    chrono_tz::TZ_VARIANTS.iter().map(|zone| zone.name().to_string()).collect()
+}
+
+#[tauri::command]
 pub fn delete_world_clock(id: i64, database: State<'_, Database>) -> Result<(), String> {
     database.delete_world_clock(id).map_err(|error| error.to_string())
 }
