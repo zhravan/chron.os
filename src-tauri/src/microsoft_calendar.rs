@@ -1,6 +1,7 @@
 //! Microsoft Graph calendar adapter with calendar pagination and per-calendar delta links.
 use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde::Deserialize;
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use crate::{domain::{CalendarEvent, EventStatus, EventTime, ProviderCalendar, ProviderEventIdentity, ResponseStatus},providers::ProviderError};
 
 const GRAPH_ROOT: &str = "https://graph.microsoft.com/v1.0";
@@ -57,7 +58,7 @@ impl MicrosoftCalendarApi {
     pub async fn sync_calendar(&self, access_token:&str, account_id:&str, calendar:&ProviderCalendar, cursor:Option<&str>) -> Result<crate::providers::SyncBatch,ProviderError> {
         let mut url = Some(match cursor {
             Some(link)=>link.to_string(),
-            None=>format!("{GRAPH_ROOT}/me/calendars/{}/events/delta?$select=id,subject,bodyPreview,start,end,isAllDay,isCancelled,showAs,responseStatus,location,onlineMeeting,type,seriesMasterId,originalStart,lastModifiedDateTime&$top=100", urlencoding::encode(&calendar.provider_calendar_id)),
+            None=>format!("{GRAPH_ROOT}/me/calendars/{}/events/delta?$select=id,subject,bodyPreview,start,end,isAllDay,isCancelled,showAs,responseStatus,location,onlineMeeting,type,seriesMasterId,originalStart,lastModifiedDateTime&$top=100", utf8_percent_encode(&calendar.provider_calendar_id, NON_ALPHANUMERIC)),
         });
         let mut changed_events=Vec::new(); let mut removed_events=Vec::new(); let mut delta_link=None;
         while let Some(current)=url {
