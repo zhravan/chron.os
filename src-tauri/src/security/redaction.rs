@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn masks_json_credentials_with_spacing_and_escaped_quotes() {
-        let value = redact_sensitive_text(r#"{"access_token" : "access\\"-secret","refresh_token": "refresh-secret","client_secret":"client-secret","id_token":"id-secret"}"#);
+        let value = redact_sensitive_text(r#"{"access_token" : "access\"-secret","refresh_token": "refresh-secret","client_secret":"client-secret","id_token":"id-secret"}"#);
         assert_eq!(value, r#"{"access_token" : "[REDACTED]","refresh_token": "[REDACTED]","client_secret":"[REDACTED]","id_token":"[REDACTED]"}"#);
     }
 
