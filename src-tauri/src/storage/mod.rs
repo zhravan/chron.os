@@ -48,46 +48,52 @@ pub struct Database {
     connection: Mutex<Connection>,
 }
 
+const CURRENT_SCHEMA_VERSION: i64 = 5;
+
+fn migrate(connection: &mut Connection) -> Result<(), Box<dyn std::error::Error>> {
+    let current_version: i64 =
+        connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if current_version > CURRENT_SCHEMA_VERSION {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "Database schema version {current_version} is newer than this Chronos build supports (maximum {CURRENT_SCHEMA_VERSION})"
+            ),
+        )
+        .into());
+    }
+
+    // Each migration and its user_version update commit together. If a migration
+    // fails, SQLite rolls back the DDL and leaves the previous version intact.
+    let migrations = [
+        (1_i64, include_str!("../../migrations/001_initial.sql")),
+        (2_i64, include_str!("../../migrations/002_credentials.sql")),
+        (3_i64, include_str!("../../migrations/003_world_clock.sql")),
+        (4_i64, include_str!("../../migrations/004_calendar_core.sql")),
+        (5_i64, include_str!("../../migrations/005_app_preferences.sql")),
+    ];
+
+    for (target_version, sql) in migrations {
+        let version: i64 =
+            connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version >= target_version {
+            continue;
+        }
+
+        let transaction = connection.transaction()?;
+        transaction.execute_batch(sql)?;
+        transaction.pragma_update(None, "user_version", target_version)?;
+        transaction.commit()?;
+    }
+
+    Ok(())
+}
+
 impl Database {
     pub fn new(path: impl AsRef<Path>) -> Result<Self, Box<dyn std::error::Error>> {
         let mut connection = Connection::open(path)?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version < 1 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(include_str!("../../migrations/001_initial.sql"))?;
-            transaction.pragma_update(None, "user_version", 1)?;
-            transaction.commit()?;
-        }
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version < 2 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(include_str!("../../migrations/002_credentials.sql"))?;
-            transaction.pragma_update(None, "user_version", 2)?;
-            transaction.commit()?;
-        }
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version < 3 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(include_str!("../../migrations/003_world_clock.sql"))?;
-            transaction.pragma_update(None, "user_version", 3)?;
-            transaction.commit()?;
-        }
-
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version < 4 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(include_str!("../../migrations/004_calendar_core.sql"))?;
-            transaction.pragma_update(None, "user_version", 4)?;
-            transaction.commit()?;
-        }
-        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version < 5 {
-            let transaction = connection.transaction()?;
-            transaction.execute_batch(include_str!("../../migrations/005_app_preferences.sql"))?;
-            transaction.pragma_update(None, "user_version", 5)?;
-            transaction.commit()?;
-        }
+        migrate(&mut connection)?;
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -583,11 +589,64 @@ mod tests {
 
     #[test]
     fn migration_framework_is_idempotent() {
-        let database = Database::new(":memory:").expect("first migration should run");
-        drop(database);
-        let database = Database::new(":memory:").expect("fresh database should migrate again");
-        database.save_credential_reference("microsoft", "account-2", "opaque-ref-456")
-            .expect("credential table should exist");
+        let mut connection = rusqlite::Connection::open_in_memory().unwrap();
+        super::migrate(&mut connection).expect("first migration should run");
+        super::migrate(&mut connection).expect("rerunning migrations should be a no-op");
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, super::CURRENT_SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn migrations_upgrade_an_existing_database_from_an_older_version() {
+        let mut connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.execute_batch(include_str!("../../migrations/001_initial.sql")).unwrap();
+        connection.pragma_update(None, "user_version", 1).unwrap();
+        super::migrate(&mut connection).expect("older schema should upgrade");
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, super::CURRENT_SCHEMA_VERSION);
+        let preferences_table: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'app_preferences'",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(preferences_table, 1);
+    }
+
+    #[test]
+    fn refuses_to_open_a_database_from_a_newer_chronos_version() {
+        let mut connection = rusqlite::Connection::open_in_memory().unwrap();
+        connection.pragma_update(None, "user_version", super::CURRENT_SCHEMA_VERSION + 1).unwrap();
+        assert!(super::migrate(&mut connection).is_err());
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, super::CURRENT_SCHEMA_VERSION + 1);
+    }
+
+    #[test]
+    fn failed_migration_rolls_back_partial_schema_changes_and_can_retry() {
+        let mut connection = rusqlite::Connection::open_in_memory().unwrap();
+        for (version, migration) in [
+            (1, include_str!("../../migrations/001_initial.sql")),
+            (2, include_str!("../../migrations/002_credentials.sql")),
+            (3, include_str!("../../migrations/003_world_clock.sql")),
+        ] {
+            connection.execute_batch(migration).unwrap();
+            connection.pragma_update(None, "user_version", version).unwrap();
+        }
+        // Migration 004 creates provider_accounts before colliding with this table.
+        connection.execute_batch("CREATE TABLE calendars (conflict INTEGER);").unwrap();
+
+        assert!(super::migrate(&mut connection).is_err());
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 3);
+        let provider_accounts_exists: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'provider_accounts'",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(provider_accounts_exists, 0);
+
+        connection.execute_batch("DROP TABLE calendars;").unwrap();
+        super::migrate(&mut connection).expect("migration should succeed after conflict is removed");
+        let upgraded_version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(upgraded_version, super::CURRENT_SCHEMA_VERSION);
     }
 
     #[test]
