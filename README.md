@@ -77,3 +77,8 @@ See [docs/ROADMAP.md](docs/ROADMAP.md) and the [GitHub issue tracker](https://gi
 ## License
 
 License is not yet selected. Add a LICENSE before accepting external contributions or publishing a stable release.
+
+
+## Releases and versioning
+
+Chronos releases use Semantic Versioning. See [docs/RELEASING.md](docs/RELEASING.md) for the version-bump rules, tag format, and automated cross-platform release process.
