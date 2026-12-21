@@ -463,7 +463,8 @@ impl Database {
         }
         for identity in removed {
             transaction.execute(
-                "DELETE FROM events WHERE account_id = ?1 AND calendar_id = ?2 AND provider_event_id = ?3 AND occurrence_id = ?4",
+                "DELETE FROM events WHERE account_id = ?1 AND calendar_id = ?2 AND provider_event_id = ?3
+                 AND (?4 = '' OR occurrence_id = ?4)",
                 params![account_id, local_calendar_id, identity.provider_event_id, identity.occurrence_id],
             ).map_err(|_| "Could not remove a deleted calendar event".to_string())?;
         }
