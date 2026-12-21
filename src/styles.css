@@ -144,3 +144,7 @@ h2 { margin: 0; font-size: 15px; font-weight: 620; letter-spacing: -.2px; }
 .google-calendar-actions{display:flex;align-items:center;gap:12px;flex:none;font-size:10px;color:var(--muted,#778397)}
 .google-calendar-actions button{font-size:11px}
 @media(max-width:620px){.google-calendar-row{align-items:flex-start;flex-direction:column}.google-calendar-actions{width:100%;justify-content:space-between}}
+
+.google-account-actions{display:flex;align-items:center;gap:14px;margin-left:auto;flex:none}
+.disconnect-google{color:#b45b5b!important}
+@media(max-width:620px){.google-account-actions{gap:8px}.connected-account{flex-wrap:wrap}}
