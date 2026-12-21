@@ -45,6 +45,14 @@ impl Database {
             transaction.pragma_update(None, "user_version", 3)?;
             transaction.commit()?;
         }
+
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version < 4 {
+            let transaction = connection.transaction()?;
+            transaction.execute_batch(include_str!("../../migrations/004_calendar_core.sql"))?;
+            transaction.pragma_update(None, "user_version", 4)?;
+            transaction.commit()?;
+        }
         Ok(Self {
             connection: Mutex::new(connection),
         })
