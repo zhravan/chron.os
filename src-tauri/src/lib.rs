@@ -3,6 +3,8 @@ mod domain;
 mod providers;
 mod google_oauth;
 mod google_calendar;
+mod microsoft_oauth;
+mod microsoft_calendar;
 mod storage;
 mod vault;
 mod security;
@@ -94,6 +96,12 @@ pub fn run() {
             commands::set_google_calendar_selected,
             commands::sync_google_calendar,
             commands::sync_selected_google_calendars,
+            commands::connect_microsoft_account,
+            commands::list_microsoft_accounts,
+            commands::disconnect_microsoft_account,
+            commands::list_microsoft_calendars,
+            commands::set_microsoft_calendar_selected,
+            commands::sync_microsoft_calendar,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Chronos");
