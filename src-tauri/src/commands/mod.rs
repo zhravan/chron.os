@@ -513,3 +513,104 @@ pub async fn disconnect_google_account(
     }
     database.disconnect_provider_account(&account_id)
 }
+
+
+const APPLE_EVENTKIT_SYNC_FINGERPRINT: &str = "apple-eventkit-v1:full-snapshot:365d-back-730d-forward";
+
+fn require_apple_account(account_id: &str, database: &Database) -> Result<(), String> {
+    if database.list_provider_accounts("apple_eventkit")?.iter().any(|account| account.id == account_id) {
+        Ok(())
+    } else {
+        Err("Apple Calendar is not connected on this Mac. Connect it again to continue.".into())
+    }
+}
+
+#[tauri::command]
+pub fn connect_apple_account(database: State<'_, Database>) -> Result<ProviderAccountSummary, String> {
+    crate::apple_eventkit::request_access()?;
+    let account_id = database.upsert_provider_account(
+        "apple_eventkit",
+        "local-event-store",
+        "Apple Calendar (This Mac)",
+    )?;
+    database.list_provider_accounts("apple_eventkit")?
+        .into_iter()
+        .find(|account| account.id == account_id)
+        .ok_or_else(|| "Apple Calendar access was granted but the local account could not be loaded.".into())
+}
+
+#[tauri::command]
+pub fn list_apple_accounts(database: State<'_, Database>) -> Result<Vec<ProviderAccountSummary>, String> {
+    database.list_provider_accounts("apple_eventkit")
+}
+
+#[tauri::command]
+pub fn list_apple_calendars(
+    account_id: String,
+    database: State<'_, Database>,
+) -> Result<Vec<CalendarSummary>, String> {
+    require_apple_account(&account_id, &database)?;
+    let calendars = crate::apple_eventkit::list_calendars()?;
+    database.save_provider_calendars(&account_id, &calendars)
+}
+
+#[tauri::command]
+pub fn set_apple_calendar_selected(
+    account_id: String,
+    calendar_id: String,
+    selected: bool,
+    database: State<'_, Database>,
+) -> Result<(), String> {
+    require_apple_account(&account_id, &database)?;
+    database.set_calendar_selected(&account_id, &calendar_id, selected)
+}
+
+#[tauri::command]
+pub fn sync_apple_calendar(
+    account_id: String,
+    calendar_id: String,
+    database: State<'_, Database>,
+) -> Result<CalendarSyncSummary, String> {
+    require_apple_account(&account_id, &database)?;
+    let calendar = database.list_calendars(&account_id)?
+        .into_iter()
+        .find(|item| item.id == calendar_id)
+        .ok_or_else(|| "Apple calendar not found. Refresh the calendar list.".to_string())?;
+    if !calendar.is_selected {
+        return Err("Select this Apple calendar before syncing it.".into());
+    }
+
+    // EventKit has no durable delta token. Fetch a bounded full snapshot and
+    // atomically replace the cached events so deletions and edits are reflected.
+    let events = crate::apple_eventkit::fetch_events(&account_id, &calendar.provider_calendar_id)?;
+    database.clear_sync_cursor(&account_id, &calendar_id, APPLE_EVENTKIT_SYNC_FINGERPRINT)?;
+    let changed_events = events.len();
+    let next_cursor = chrono::Utc::now().to_rfc3339();
+    database.persist_google_sync(
+        &account_id,
+        &calendar_id,
+        APPLE_EVENTKIT_SYNC_FINGERPRINT,
+        &events,
+        &[],
+        &next_cursor,
+    )?;
+
+    Ok(CalendarSyncSummary {
+        account_id,
+        calendar_id,
+        changed_events,
+        removed_events: 0,
+        full_resync: true,
+    })
+}
+
+#[tauri::command]
+pub fn disconnect_apple_account(
+    account_id: String,
+    database: State<'_, Database>,
+) -> Result<(), String> {
+    require_apple_account(&account_id, &database)?;
+    // This removes Chronos' local cache only; it does not remove calendars or
+    // events from the user's macOS Calendar database.
+    database.disconnect_provider_account(&account_id)
+}
