@@ -159,4 +159,18 @@ mod tests{
         online_meeting:None,event_type:Some("singleInstance".into()),series_master_id:None,original_start:None,last_modified_date_time:None,removed:None}}
     #[test] fn maps_windows_timezone_to_utc(){let value=parse_graph_datetime(sample().start.as_ref().unwrap()).unwrap();assert_eq!(value.to_rfc3339(),"2026-12-21T04:30:00+00:00");}
     #[test] fn maps_timed_event_and_identity(){let value=map_event("account","calendar",sample()).unwrap();assert_eq!(value.title,"Design review");assert_eq!(value.identity.provider_event_id,"event-1");}
+    #[test] fn maps_all_day_events_as_exclusive_date_ranges(){
+        let mut value=sample(); value.is_all_day=Some(true);
+        value.start.as_mut().unwrap().date_time=Some("2026-12-25T00:00:00.0000000".into());
+        value.end.as_mut().unwrap().date_time=Some("2026-12-26T00:00:00.0000000".into());
+        let mapped=map_event("account","calendar",value).unwrap();
+        assert!(matches!(mapped.time,crate::domain::EventTime::AllDay{..}));
+    }
+    #[test] fn retains_recurring_occurrence_identity(){
+        let mut value=sample(); value.series_master_id=Some("series-1".into());
+        value.original_start=Some("2026-12-21T10:00:00Z".into());
+        let mapped=map_event("account","calendar",value).unwrap();
+        assert_eq!(mapped.recurring_event_id.as_deref(),Some("series-1"));
+        assert_eq!(mapped.identity.occurrence_id,"2026-12-21T10:00:00Z");
+    }
 }
