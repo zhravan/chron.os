@@ -317,4 +317,48 @@ mod tests {
         database.save_credential_reference("microsoft", "account-2", "opaque-ref-456")
             .expect("credential table should exist");
     }
+
+    #[test]
+    fn calendar_core_migration_creates_provider_scoped_storage() {
+        let database = Database::new(":memory:").expect("calendar migration should run");
+        let connection = database.connection.lock().unwrap();
+        let tables: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN
+             ('provider_accounts', 'calendars', 'events', 'sync_cursors')",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(tables, 4);
+
+        connection.execute(
+            "INSERT INTO provider_accounts (id, provider, provider_subject_id, display_name)
+             VALUES ('account-1', 'google', 'google-subject-1', 'Work')", [],
+        ).unwrap();
+        connection.execute(
+            "INSERT INTO calendars (id, account_id, provider_calendar_id, name)
+             VALUES ('calendar-1', 'account-1', 'primary', 'Primary')", [],
+        ).unwrap();
+
+        // A provider cursor is isolated by account, calendar and query fingerprint.
+        connection.execute(
+            "INSERT INTO sync_cursors (account_id, calendar_id, query_fingerprint, cursor)
+             VALUES ('account-1', 'calendar-1', 'window-v1', 'cursor-a')", [],
+        ).unwrap();
+        assert!(connection.execute(
+            "INSERT INTO sync_cursors (account_id, calendar_id, query_fingerprint, cursor)
+             VALUES ('account-1', 'calendar-1', 'window-v1', 'cursor-b')", [],
+        ).is_err());
+        connection.execute(
+            "INSERT INTO sync_cursors (account_id, calendar_id, query_fingerprint, cursor)
+             VALUES ('account-1', 'calendar-1', 'window-v2', 'cursor-c')", [],
+        ).unwrap();
+
+        // All-day events use date ranges and cannot accidentally persist UTC instants.
+        assert!(connection.execute(
+            "INSERT INTO events (id, account_id, calendar_id, provider_event_id, title,
+                start_at_utc, end_at_utc, is_all_day)
+             VALUES ('event-invalid', 'account-1', 'calendar-1', 'evt-1', 'Invalid',
+                '2026-12-21T00:00:00Z', '2026-12-22T00:00:00Z', 1)", [],
+        ).is_err());
+    }
+
 }
