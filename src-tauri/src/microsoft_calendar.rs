@@ -58,7 +58,12 @@ impl MicrosoftCalendarApi {
     pub async fn sync_calendar(&self, access_token:&str, account_id:&str, calendar:&ProviderCalendar, cursor:Option<&str>) -> Result<crate::providers::SyncBatch,ProviderError> {
         let mut url = Some(match cursor {
             Some(link)=>link.to_string(),
-            None=>format!("{GRAPH_ROOT}/me/calendars/{}/events/delta?$select=id,subject,bodyPreview,start,end,isAllDay,isCancelled,showAs,responseStatus,location,onlineMeeting,type,seriesMasterId,originalStart,lastModifiedDateTime&$top=100", utf8_percent_encode(&calendar.provider_calendar_id, NON_ALPHANUMERIC)),
+            None=>{
+                let start=(Utc::now()-chrono::Duration::days(365)).format("%Y-%m-%dT00:00:00Z");
+                let end=(Utc::now()+chrono::Duration::days(730)).format("%Y-%m-%dT00:00:00Z");
+                format!("{GRAPH_ROOT}/me/calendars/{}/calendarView/delta?startDateTime={start}&endDateTime={end}",
+                    utf8_percent_encode(&calendar.provider_calendar_id, NON_ALPHANUMERIC))
+            },
         });
         let mut changed_events=Vec::new(); let mut removed_events=Vec::new(); let mut delta_link=None;
         while let Some(current)=url {
