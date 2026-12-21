@@ -54,14 +54,14 @@ jobs:
           node <<'NODE'
           const fs = require('node:fs');
           const tag = process.env.RELEASE_TAG;
-          if (!/^v\\d+\\.\\d+\\.\\d+$/.test(tag)) {
+          if (!/^v\d+\.\d+\.\d+$/.test(tag)) {
             throw new Error(`Invalid release tag "${tag}". Use vMAJOR.MINOR.PATCH (for example v0.1.0).`);
           }
           const tagVersion = tag.slice(1);
           const packageVersion = require('./package.json').version;
           const tauriVersion = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8')).version;
           const cargo = fs.readFileSync('src-tauri/Cargo.toml', 'utf8');
-          const cargoVersion = cargo.match(/^version\\s*=\\s*"([^"]+)"/m)?.[1];
+          const cargoVersion = cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1];
           const versions = { 'package.json': packageVersion, 'tauri.conf.json': tauriVersion, 'Cargo.toml': cargoVersion };
           for (const [file, version] of Object.entries(versions)) {
             if (version !== tagVersion) {
