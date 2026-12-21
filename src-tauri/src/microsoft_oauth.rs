@@ -69,7 +69,7 @@ fn pkce_challenge(verifier: &str) -> String {
 
 fn callback_url(listener: &TcpListener) -> Result<String, String> {
     let address = listener.local_addr().map_err(|_| "Could not reserve a local OAuth callback port")?;
-    Ok(format!("http://127.0.0.1:{}/oauth2callback", address.port()))
+    Ok(format!("http://localhost:{}/oauth2callback", address.port()))
 }
 
 fn callback_response(stream: &mut TcpStream, status: &str, message: &str) {
