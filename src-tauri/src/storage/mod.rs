@@ -621,22 +621,32 @@ mod tests {
     }
 
     #[test]
-    fn failed_migration_rolls_back_schema_changes_and_version() {
+    fn failed_migration_rolls_back_partial_schema_changes_and_can_retry() {
         let mut connection = rusqlite::Connection::open_in_memory().unwrap();
-        connection.execute_batch(include_str!("../../migrations/001_initial.sql")).unwrap();
-        connection.pragma_update(None, "user_version", 2).unwrap();
-        // Force migration 003 to fail before it can replace the world_clocks table.
-        connection.execute_batch("CREATE TABLE world_clocks_v3 (conflict INTEGER);").unwrap();
+        for (version, migration) in [
+            (1, include_str!("../../migrations/001_initial.sql")),
+            (2, include_str!("../../migrations/002_credentials.sql")),
+            (3, include_str!("../../migrations/003_world_clock.sql")),
+        ] {
+            connection.execute_batch(migration).unwrap();
+            connection.pragma_update(None, "user_version", version).unwrap();
+        }
+        // Migration 004 creates provider_accounts before colliding with this table.
+        connection.execute_batch("CREATE TABLE calendars (conflict INTEGER);").unwrap();
 
         assert!(super::migrate(&mut connection).is_err());
-
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
-        assert_eq!(version, 2);
-        let original_table_exists: i64 = connection.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'world_clocks'",
+        assert_eq!(version, 3);
+        let provider_accounts_exists: i64 = connection.query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'provider_accounts'",
             [], |row| row.get(0),
         ).unwrap();
-        assert_eq!(original_table_exists, 1);
+        assert_eq!(provider_accounts_exists, 0);
+
+        connection.execute_batch("DROP TABLE calendars;").unwrap();
+        super::migrate(&mut connection).expect("migration should succeed after conflict is removed");
+        let upgraded_version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(upgraded_version, super::CURRENT_SCHEMA_VERSION);
     }
 
     #[test]
